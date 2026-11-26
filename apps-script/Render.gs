@@ -1,10 +1,17 @@
 /**
  * Render.gs — template + contact + company → final email (subject, HTML, plain).
- * Order: variables → {{link:key}} / href="link:key" → auto-link words → signature.
- * The same logic is mirrored in web/src/lib/render.ts for the live Content preview.
+ * Order: normalise placeholders → variables → {{link:key}} / href="link:key" → auto-link words → signature.
+ * Nothing else (front end included) replaces variables.
  */
 
 var VAR_NAMES = ['first_name', 'name', 'role', 'company', 'line', 'opening_title', 'opening_url', 'pitch_page_url', 'portfolio_url', 'sender_name'];
+
+/** Every name that can be used as a variable: the built-ins plus any Contacts, Companies or Settings column. */
+function knownVars_() {
+  var seen = {};
+  VAR_NAMES.concat(SCHEMA.Contacts, SCHEMA.Companies, Object.keys(DEFAULT_SETTINGS)).forEach(function (k) { seen[k] = true; });
+  return seen;
+}
 
 function escHtml_(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -31,41 +38,86 @@ function linkMap_(companyId, contactId) {
   return map;
 }
 
+/** Variable map built from the data: Settings, then company columns, then contact columns, then the named ones. */
 function varsFor_(contact, company, S, lineOverride, links) {
-  return {
-    first_name: contact.first_name || String(contact.name || '').split(/\s+/)[0] || '',
-    name: contact.name || '',
-    role: contact.role || '',
-    company: company.name || '',
-    line: lineOverride !== undefined ? lineOverride : (contact.assigned_line || ''),
-    opening_title: company.opening_title || '',
-    opening_url: company.opening_url || '',
-    pitch_page_url: company.pitch_page_url || '',
-    portfolio_url: links && links.portfolio ? links.portfolio.url : '',
-    sender_name: S.sender_name || ''
+  var vars = {};
+  var put = function (o) {
+    Object.keys(o || {}).forEach(function (k) {
+      if (k === '_row') return;
+      var v = o[k];
+      vars[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : toStr_(v);
+    });
   };
+  put(S);
+  put(company);
+  put(contact);
+  vars.first_name = contact.first_name || String(contact.name || '').split(/\s+/)[0] || '';
+  vars.name = contact.name || '';
+  vars.role = contact.role || '';
+  vars.company = company.name || '';
+  vars.line = lineOverride !== undefined ? lineOverride : (contact.assigned_line || '');
+  vars.opening_title = company.opening_title || '';
+  vars.opening_url = company.opening_url || '';
+  vars.pitch_page_url = company.pitch_page_url || '';
+  vars.portfolio_url = links && links.portfolio ? links.portfolio.url : '';
+  vars.sender_name = S.sender_name || '';
+  return vars;
+}
+
+/**
+ * Rewrites every way of typing a variable to {{name}}: {{ Role }}, {role}, [role], braces typed as HTML entities,
+ * &nbsp; inside braces, and rich-text tags splitting the braces or the name. Tags found inside are kept after it.
+ * Single braces and square brackets only count around a known name.
+ */
+function normalizeVars_(text) {
+  var known = knownVars_();
+  var s = String(text || '')
+    .replace(/&#123;|&#x7b;|&lbrace;|&lcub;/gi, '{').replace(/&#125;|&#x7d;|&rbrace;|&rcub;/gi, '}')
+    .replace(/&#91;|&#x5b;|&lsqb;|&lbrack;/gi, '[').replace(/&#93;|&#x5d;|&rsqb;|&rbrack;/gi, ']');
+  var re = /(\{(?:<[^>]*>)*\{|\{|\[)((?:<[^>]*>|[^{}\[\]<>]){1,200}?)(\}(?:<[^>]*>)*\}|\}|\])/g;
+  return s.replace(re, function (m, open, inner, close) {
+    var dbl = open.length > 1;
+    if (dbl !== (close.length > 1)) return m;
+    if (!dbl && (open === '{') !== (close === '}')) return m;
+    var tags = (open + inner + close).match(/<[^>]*>/g) || [];
+    var name = inner.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0|\u200b/g, ' ').trim().toLowerCase();
+    var link = /^link\s*:\s*([\w-]+)$/.exec(name);
+    if (link) return dbl ? '{{link:' + link[1] + '}}' + tags.join('') : m;
+    var key = name.replace(/[\s-]+/g, '_');
+    if (!/^\w{1,40}$/.test(key) || (!dbl && !known[key])) return m;
+    return '{{' + key + '}}' + tags.join('');
+  });
 }
 
 function usedVars_(text) {
   var found = [];
-  String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, v) {
+  normalizeVars_(text).replace(/\{\{(\w+)\}\}/g, function (m, v) {
     if (found.indexOf(v) < 0) found.push(v);
     return m;
   });
   return found;
 }
 
+/** Braces or brackets still touching a variable name, or a leftover {{ or }}, in text the reader would see. */
+function strayRe_() {
+  var names = Object.keys(knownVars_()).join('|');
+  return new RegExp('[{}\\[\\]]+\\s*(?:' + names + ')\\b[{}\\[\\]]*|\\b(?:' + names + ')\\s*[{}\\[\\]]+|\\{\\{|\\}\\}', 'gi');
+}
+
 /** Link keys referenced explicitly, as {{link:key}} or href="link:key". */
 function usedLinkKeys_(text) {
   var found = [];
+  text = normalizeVars_(text);
   var add = function (m, k) { if (found.indexOf(k) < 0) found.push(k); return m; };
   String(text || '').replace(/\{\{\s*link:([\w-]+)\s*\}\}/g, add).replace(/href="link:([\w-]+)"/g, add);
   return found;
 }
 
-function fill_(text, vars, escape) {
-  return String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, v) {
+/** Replaces canonical {{name}} tokens. With keep, an empty or unknown variable stays visible (previews only). */
+function fill_(text, vars, escape, keep) {
+  return String(text || '').replace(/\{\{(\w+)\}\}/g, function (m, v) {
     var val = vars[v] === undefined ? '' : String(vars[v]);
+    if (!val && keep && v !== 'line') return '<mark>{{' + v + '}}</mark>';
     return escape ? escHtml_(val) : val;
   });
 }
@@ -134,26 +186,49 @@ function signatureFor_(copy) {
   return where_('Signatures', function (s) { return s.is_default; })[0] || null;
 }
 
+/** Human wording for one entry of `missing`. */
+function problemText_(code, contact) {
+  var who = (contact && (contact.first_name || contact.name)) || 'this contact';
+  if (code.indexOf('link:') === 0) return 'Link "' + code.slice(5) + '" has no URL for ' + who;
+  if (code.indexOf('stray:') === 0) return 'Unfinished placeholder "' + code.slice(6) + '" in the email for ' + who;
+  if (!knownVars_()[code]) return '{{' + code + '}} is not a known variable (' + who + ')';
+  var label = code.replace(/_/g, ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1) + ' is missing for ' + who;
+}
+
+function problemsText_(missing, contact) {
+  return missing.map(function (m) { return problemText_(m, contact); }).join('. ') + '.';
+}
+
 /**
- * Returns { subject, html, plain, missing[], links_used[] }. `missing` lists variables or links that are
- * used but empty / unknown; callers must refuse to send when non-empty.
- * opts: { banner: string, line: string, sendId: string }  (sendId + tracking on + site_url → pixel and click links)
+ * The only place variables are replaced. Every send, scheduling check, preview and test goes through it.
+ * copyOrBody: a Copies row (or draft), or an HTML string.
+ * Returns { subject, html, plain, missing[], links_used[] }; callers must refuse to send when `missing` is non-empty.
+ * opts: { banner, line, sendId, highlight, noSubject, signature }
+ *   sendId + tracking on + site_url adds the pixel and click links; highlight marks unresolved placeholders (previews);
+ *   noSubject skips the subject check (follow-ups reuse the thread's subject).
  */
-function renderEmail_(contact, company, copy, S, opts) {
+function renderEmail(contact, company, copyOrBody, S, opts) {
+  S = S || settings_();
   opts = opts || {};
+  var copy = typeof copyOrBody === 'string' ? { subject: '', body_html: copyOrBody, signature_id: '', auto_link: true, image_url: '' } : copyOrBody;
   var links = linkMap_(company.id, contact.id);
   var vars = varsFor_(contact, company, S, opts.line, links);
-  var sig = signatureFor_(copy);
-  var sigHtml = sig ? sig.html : '';
-  var all = String(copy.subject) + '\n' + String(copy.body_html) + '\n' + sigHtml;
+  vars.line = fill_(normalizeVars_(vars.line), vars, false); // a saved line may itself use variables
+  var sig = opts.signature !== undefined ? opts.signature : signatureFor_(copy);
+  var subjectTpl = normalizeVars_(copy.subject);
+  var bodyTpl = normalizeVars_(copy.body_html);
+  var sigTpl = sig ? normalizeVars_(sig.html) : '';
+  var all = (opts.noSubject ? '' : subjectTpl) + '\n' + bodyTpl + '\n' + sigTpl;
 
   var missing = [];
+  var addMissing = function (x) { if (missing.indexOf(x) < 0) missing.push(x); };
   usedVars_(all).forEach(function (v) {
     if (v === 'line') return; // the personal line is optional: blank when none is set
-    if (missing.indexOf(v) < 0 && (VAR_NAMES.indexOf(v) < 0 || !vars[v])) missing.push(v);
+    if (vars[v] === undefined || vars[v] === '') addMissing(v);
   });
   usedLinkKeys_(all).forEach(function (k) {
-    if (!links[k] || !links[k].url) missing.push('link:' + k);
+    if (!links[k] || !links[k].url) addMissing('link:' + k);
   });
 
   var used = {};
@@ -161,17 +236,41 @@ function renderEmail_(contact, company, copy, S, opts) {
   var href = function (k, l) {
     return track && l.track_clicks !== false ? S.site_url + '/r/' + opts.sendId + '/' + k : l.url;
   };
-  var subject = fill_(copy.subject, vars, false).replace(/\{\{\s*link:([\w-]+)\s*\}\}/g, function (m, k) {
-    return links[k] ? links[k].label : '';
+  var keep = !!opts.highlight;
+  var linkLabel = function (m, k) { return links[k] ? links[k].label : ''; };
+  var subject = fill_(subjectTpl, vars, false).replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
+  var body = resolveLinkTokens_(fill_(bodyTpl, vars, true, keep), links, used, href);
+  var sigBody = sig ? resolveLinkTokens_(fill_(sigTpl, vars, true, keep), links, used, href) : '';
+
+  // anything still looking like a placeholder in the visible text blocks the send
+  var visible = function (h) { return h.replace(/<mark>[\s\S]*?<\/mark>/g, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '); };
+  var stray = strayRe_();
+  var wrapped = /[{\[]\s*\{\{\w+\}\}[}\]]*|\{\{\w+\}\}\s*[}\]]+/g; // e.g. {[role]}: extra braces around a variable
+  [opts.noSubject ? '' : subjectTpl, visible(bodyTpl), visible(sigTpl)].forEach(function (t) {
+    (t.match(wrapped) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
   });
-  var body = resolveLinkTokens_(fill_(copy.body_html, vars, true), links, used, href);
+  [opts.noSubject ? '' : subject, visible(body), visible(sigBody)].forEach(function (t) {
+    (t.match(stray) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
+  });
+  if (keep) {
+    var mark = function (h) {
+      return h.split(/(<mark>[\s\S]*?<\/mark>|<[^>]+>)/).map(function (part) {
+        return part.charAt(0) === '<' ? part : part.replace(strayRe_(), '<mark>$&</mark>');
+      }).join('');
+    };
+    body = mark(body);
+    sigBody = mark(sigBody);
+    // the subject is shown as plain text, so unresolved variables stay written out
+    subject = subjectTpl.replace(/\{\{(\w+)\}\}/g, function (m, v) { return vars[v] || v === 'line' ? (vars[v] || '') : m; })
+      .replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
+  }
   if (copy.auto_link) body = autoLink_(body, links, used, href);
 
   var parts = [body];
   if (copy.image_url) parts.push('<div><img src="' + escHtml_(copy.image_url) + '" style="max-width:480px;height:auto;" alt=""></div>');
   var sigRendered = '';
   if (sig) {
-    sigRendered = resolveLinkTokens_(fill_(sig.html, vars, true), links, used, href);
+    sigRendered = sigBody;
     var sigInner = sigRendered;
     if (sig.image_url) sigInner += '<div style="margin-top:8px"><img src="' + escHtml_(sig.image_url) + '" style="max-width:480px;height:auto;" alt=""></div>';
     parts.push('<div style="margin-top:16px">' + sigInner + '</div>');

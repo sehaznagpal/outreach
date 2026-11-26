@@ -8,7 +8,7 @@ import { Combo, CompanyStatusPill, Empty, iconProps, SavedHint, Seg, useDebounce
 import { CustomCopy } from '../components/CustomCopy';
 import { LinksEditor } from '../components/LinksEditor';
 import { PeopleTable } from '../components/PeopleTable';
-import { iframeDoc, missingForCompany, resolveLinks } from '../lib/render';
+import { iframeDoc } from '../lib/render';
 import { dateOf, fmtDay, timeOf } from '../lib/dates';
 
 /** Text input that keeps its own draft and saves on blur. */
@@ -164,8 +164,6 @@ function CopyPicker({ title, kind, max, company, d, field, saveCompany }: {
   title: string; kind: 'first' | 'followup'; max: number; company: Company; d: Data; field: 'copy_ids' | 'followup_copy_ids'; saveCompany: (p: Partial<Company>) => void;
 }) {
   const chosen = csv(company[field]);
-  const hasLines = d.lines.some((l) => l.company_id === company.id);
-  const links = resolveLinks(d, company.id);
   const [editing, setEditing] = useState<Copy | 'new' | null>(null);
   const hasCustom = chosen.some((id) => d.copies.find((c) => c.id === id)?.company_id);
   const options = d.copies.filter((c) => c.kind === kind && !c.archived && (!c.company_id || c.company_id === company.id) && !chosen.includes(c.id)).map((c) => ({ value: c.id, label: c.company_id ? 'Custom for this company' : c.name, hint: csv(c.tags).join(' · ') }));
@@ -176,13 +174,11 @@ function CopyPicker({ title, kind, max, company, d, field, saveCompany }: {
         {chosen.map((cid) => {
           const cp = d.copies.find((c) => c.id === cid);
           if (!cp) return null;
-          const miss = missingForCompany(cp, company, d.settings, hasLines, links, d.signatures);
           return (
             <div key={cid}>
               <div className="chosen-item"><span className="trunc">{cp.company_id ? 'Custom for this company' : cp.name}</span>
                 {cp.company_id && <button className="btn sm ghost" onClick={() => setEditing(cp)}>Edit</button>}
                 <button className="icon-btn" style={{ width: 24, height: 24 }} aria-label={`Remove ${cp.name}`} onClick={() => saveCompany({ [field]: chosen.filter((x) => x !== cid).join(',') })}><X size={14} strokeWidth={1.5} /></button></div>
-              {miss.length > 0 && <div className="warn" style={{ marginTop: 4 }}><AlertTriangle {...iconProps} />Uses {miss.map((m) => `{{${m}}}`).join(', ')}, which is not filled in.</div>}
             </div>
           );
         })}
@@ -274,7 +270,7 @@ function Sidebar({ company, d, saveCompany }: { company: Company; d: Data; saveC
             {prev && (
               <>
                 <div className="small muted">To {prev.to || '—'}<br />Subject: <b style={{ fontWeight: 500, color: 'var(--text)' }}>{prev.subject}</b></div>
-                {prev.missing.length > 0 && <div className="warn"><AlertTriangle {...iconProps} />Missing {prev.missing.map((m) => `{{${m}}}`).join(', ')}. This will not send until filled.</div>}
+                {prev.missing.length > 0 && <div className="warn"><AlertTriangle {...iconProps} />{(prev.problems || prev.missing).join('. ')}. This will not send until fixed.</div>}
                 <iframe title="Email preview" className="email-frame" sandbox="" srcDoc={iframeDoc(prev.html)} />
                 {prev.links_used && prev.links_used.length > 0 && (
                   <div className="help">Links used: {prev.links_used.map((l) => `${l.label} (${l.level === 'contact' ? 'this person' : l.level})`).join(', ')}</div>

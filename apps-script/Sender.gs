@@ -114,8 +114,8 @@ function sendOne_(batch, c, company, S) {
     if (isFollowup && !c.thread_id && !S.test_mode) throw new Error('No thread to reply to');
     var banner = S.test_mode ? 'Test mode. This would have gone to ' + c.name + ' <' + c.email + '>.' : '';
     var sendId = uid_();
-    var r = renderEmail_(c, company, copy, S, { banner: banner, sendId: sendId });
-    if (r.missing.length) throw new Error('Missing variable: ' + r.missing.join(', '));
+    var r = renderEmail(c, company, copy, S, { banner: banner, sendId: sendId, noSubject: isFollowup });
+    if (r.missing.length) throw new Error(problemsText_(r.missing, c));
 
     if (S.test_mode) {
       if (!S.test_email) throw new Error('Test mode is on but test_email is not set');
@@ -154,7 +154,7 @@ function sendDue_(S) {
     var company = fresh_('Companies', batch.company_id);
     if (!company) { update_('Batches', batch.id, { status: 'cancelled', reason: 'Company removed' }); return; }
     if (company.status === 'paused' || company.status === 'done' || company.status === 'replied') return;
-    var sent = 0, errors = 0, remaining = 0;
+    var sent = 0, errors = 0, remaining = 0, held = 0;
     var sentNames = [], skippedNames = [], stopped = false;
 
     csv_(batch.contact_ids).forEach(function (id) {
@@ -169,6 +169,8 @@ function sendDue_(S) {
       var eligible = c && c.batch_id === batch.id && !c.replied_at &&
         (batch.type === 'first' ? c.status === 'scheduled' : (c.status === 'sent' || c.status === 'followed_up'));
       if (!eligible) return;
+      // a follow-up that would not render cleanly waits in the batch until fixed (it is listed in Needs attention)
+      if (batch.type === 'followup' && contactProblems_(c, company, S).length) { held++; return; }
 
       if (S.test_mode) {
         if (!alreadyTested_(batch.id, c.id)) sendOne_(batch, c, company, S);
@@ -196,7 +198,7 @@ function sendDue_(S) {
       });
       return;
     }
-    if (S.test_mode || remaining > 0) return; // batch stays planned
+    if (S.test_mode || remaining > 0 || held > 0) return; // batch stays planned
     var status = sent === 0 && errors === 0 ? 'cancelled' : (errors > 0 ? 'partial' : 'sent');
     update_('Batches', batch.id, { status: status, sent_at: now });
   });

@@ -13,6 +13,8 @@ export function CustomCopy({ company, kind, copy, chosen, field, saveCompany, on
   const d = useData();
   const { mutate } = useStore();
   const body = useRef<RichHandle>(null);
+  const subjectBox = useRef<HTMLInputElement>(null);
+  const last = useRef<'subject' | 'body'>('body');
   const [from, setFrom] = useState('');
   const [subject, setSubject] = useState(copy?.subject || '');
   const [html, setHtml] = useState(copy?.body_html || '');
@@ -24,6 +26,15 @@ export function CustomCopy({ company, kind, copy, chosen, field, saveCompany, on
     setFrom(id);
     const c = d.copies.find((x) => x.id === id);
     if (c) { setSubject(c.subject); setHtml(c.body_html); setSig(c.signature_id); }
+  };
+
+  const insert = (text: string) => {
+    const el = subjectBox.current;
+    if (last.current === 'subject' && el) {
+      const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+      setSubject(el.value.slice(0, a) + text + el.value.slice(b));
+      requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + text.length, a + text.length); });
+    } else body.current?.insert(text);
   };
 
   const save = async () => {
@@ -51,13 +62,18 @@ export function CustomCopy({ company, kind, copy, chosen, field, saveCompany, on
             </select></div>
         )}
         <div className="field"><label htmlFor="cc-sub">Subject</label>
-          <input id="cc-sub" className="input" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <input id="cc-sub" ref={subjectBox} className="input" value={subject} onFocus={() => { last.current = 'subject'; }} onChange={(e) => setSubject(e.target.value)} />
           {kind === 'followup' && <span className="help">Follow-ups reply in the same thread, so the thread's subject is used.</span>}</div>
         <div className="field"><label>Body</label>
-          <RichText ref={body} value={html} links={links.map((l) => ({ key: l.key, label: l.label }))} onChange={setHtml} placeholder="Write the email for this company." />
+          <RichText ref={body} value={html} links={links.map((l) => ({ key: l.key, label: l.label }))} onFocus={() => { last.current = 'body'; }} onChange={setHtml} placeholder="Write the email for this company." />
           <div className="chips" style={{ marginTop: 10 }} aria-label="Variables">
-            {VARIABLES.map((v) => <button key={v} type="button" className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => body.current?.insert(`{{${v}}}`)}>{`{{${v}}}`}</button>)}
+            {VARIABLES.map((v) => <button key={v} type="button" className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(`{{${v}}}`)}>{`{{${v}}}`}</button>)}
           </div>
+          {links.length > 0 && (
+            <div className="chips" style={{ marginTop: 8 }} aria-label="Links">
+              {links.map((l) => <button key={l.key} type="button" className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(`{{link:${l.key}}}`)}>{l.label}</button>)}
+            </div>
+          )}
         </div>
         <div className="field"><label htmlFor="cc-sig">Signature</label>
           <select id="cc-sig" className="select" value={sig} onChange={(e) => setSig(e.target.value)}>

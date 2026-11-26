@@ -146,6 +146,8 @@ function PersonRow({ c, company, d, act, lines, roleOpts, addRole, firstCopies, 
   c: Contact; company: Company; d: Data; act: Act; lines: string[]; roleOpts: Array<{ value: string; label: string }>;
   addRole: (r: string) => Promise<void>; firstCopies: Data['copies']; followCopies: Data['copies']; selected: boolean; toggle: (on: boolean) => void; inbox: boolean;
 }) {
+  const { problems } = useStore();
+  const wrong = problems.find((p) => p.contact_id === c.id)?.messages || [];
   const batch = c.batch_id ? d.batches.find((b) => b.id === c.batch_id) : undefined;
   const nameOf = (id: string) => d.copies.find((x) => x.id === id)?.name || '';
   // what this person will get when the company's choices are applied
@@ -181,6 +183,7 @@ function PersonRow({ c, company, d, act, lines, roleOpts, addRole, firstCopies, 
   else action = <span className="small muted">{c.status === 'bounced' ? 'Bounced' : 'Stopped'}</span>;
 
   return (
+    <>
     <tr className={selected ? 'selected' : ''}>
       <td><input type="checkbox" className="checkbox" aria-label={`Select ${c.name}`} checked={selected} onChange={(e) => toggle(e.target.checked)} /></td>
       <td><TextCell label={inbox ? 'Label' : 'Name'} value={c.name} onSave={(v) => v && act.update(c, inbox ? { name: v } : { name: v, first_name: v.split(/\s+/)[0] })} /></td>
@@ -197,6 +200,8 @@ function PersonRow({ c, company, d, act, lines, roleOpts, addRole, firstCopies, 
       <td>{action}</td>
       <td><RowMenu c={c} /></td>
     </tr>
+    {wrong.length > 0 && <tr><td /><td colSpan={inbox ? 8 : 10}><div className="warn"><AlertTriangle {...iconProps} />{wrong.join('. ')}. Not sending until fixed.</div></td></tr>}
+    </>
   );
 }
 

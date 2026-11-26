@@ -139,9 +139,9 @@ function setReady_(ids, ready) {
     if (!copyId) { errors.push({ contact_id: c.id, message: 'Pick at least one copy for this company first.' }); return; }
     var line = assignLine_(c);
     var copy = byId_('Copies', copyId);
-    var probe = renderEmail_(c, company, copy, S, { line: line });
+    var probe = renderEmail(c, company, copy, S, { line: line });
     if (probe.missing.length) {
-      errors.push({ contact_id: c.id, message: 'Missing ' + probe.missing.map(function (v) { return '{{' + v + '}}'; }).join(', ') + '.' });
+      errors.push({ contact_id: c.id, message: problemsText_(probe.missing, c) });
       return;
     }
     update_('Contacts', c.id, { status: 'ready', assigned_line: line, assigned_copy_id: copyId });
@@ -214,7 +214,8 @@ function planBatches_(companyIds, start, time, spacing, dryRun) {
   companyIds.forEach(function (cid) {
     var company = byId_('Companies', cid);
     if (!company) return;
-    var ready = where_('Contacts', function (c) { return c.company_id === cid && c.status === 'ready' && !c.batch_id; });
+    // people whose email would not render cleanly are never scheduled; they show on the company page and in Needs attention
+    var ready = where_('Contacts', function (c) { return c.company_id === cid && c.status === 'ready' && !c.batch_id && !contactProblems_(c, company, S).length; });
     if (!ready.length) return;
     var size = company.batch_size || 4;
     var taken = companyFirstBatchDates_(cid);

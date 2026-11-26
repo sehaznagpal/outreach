@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
-import { useData } from '../store';
+import { useData, useStore } from '../store';
 import { computeStats } from '../lib/stats';
 import { addDays, countdown, fmtDay, fmtShort, isWeekday, timeOf, weekdayIdx } from '../lib/dates';
 import { motivationFor } from '../content/motivation';
@@ -12,7 +12,8 @@ export function Dashboard() {
   const d = useData();
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
-  const s = useMemo(() => computeStats(d), [d]);
+  const { problems } = useStore();
+  const s = useMemo(() => computeStats(d, problems), [d, problems]);
   const m = motivationFor(s.today);
   const co = (id: string) => d.companies.find((c) => c.id === id);
   const contactName = (id: string) => d.contacts.find((c) => c.id === id)?.first_name || d.contacts.find((c) => c.id === id)?.name || '';

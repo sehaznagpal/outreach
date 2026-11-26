@@ -204,7 +204,11 @@ export interface Rendered {
   links_used?: Array<{ key: string; label: string; url: string; level: 'global' | 'company' | 'contact' }>;
   to?: string;
   copy_id?: string;
+  problems?: string[];
 }
+
+/** Why a contact's next email would not render cleanly. */
+export interface Problem { contact_id: string; company_id: string; messages: string[] }
 
 export const csv = (s: string | undefined | null): string[] =>
   String(s || '').split(',').map((x) => x.trim()).filter(Boolean);

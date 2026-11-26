@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { uid, useData, useStore } from '../store';
 import { RichText, SavedHint, useDebounced, type RichHandle, iconProps } from '../components/ui';
-import { iframeDoc, renderCopy, renderSignature, resolveLinks, SAMPLE, slug, VARIABLES } from '../lib/render';
+import { iframeDoc, slug, VARIABLES } from '../lib/render';
+import { usePreview } from '../lib/usePreview';
 import { dateOf, fmtShort, nowIso } from '../lib/dates';
 import { MIN_SENDS, pct, ratesFor, trackBySend, type Rates } from '../lib/tracking';
 import { csv, type Copy, type Link, type Signature } from '../types';
@@ -63,7 +64,6 @@ function EmailsTab({ kind, req }: { kind: 'first' | 'followup'; req: number }) {
   const exists = (id: string) => d.copies.some((c) => c.id === id);
 
   const globalLinks = useMemo(() => d.links.filter((l) => l.scope === 'global').sort((a, b) => Number(b.is_primary) - Number(a.is_primary)), [d.links]);
-  const linkMap = useMemo(() => resolveLinks(d), [d.links]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stats = useMemo(() => {
     const tr = trackBySend(d);
@@ -112,10 +112,7 @@ function EmailsTab({ kind, req }: { kind: 'first' | 'followup'; req: number }) {
     if (draft?.id === c.id) setDraft({ ...draft, archived });
   };
 
-  const vars = { ...SAMPLE, portfolio_url: linkMap.portfolio?.url || '', sender_name: d.settings.sender_name || 'Sehaz' };
-  const rendered = draft ? renderCopy(draft, vars, linkMap, d.signatures) : null;
-  const emptyLinks = rendered ? rendered.missing.filter((m) => m.startsWith('link:')) : [];
-  const unknownVars = rendered ? rendered.missing.filter((m) => !m.startsWith('link:') && !(VARIABLES as readonly string[]).includes(m)) : [];
+  const { preview, error: previewError } = usePreview(draft ? { copy: { subject: draft.subject, body_html: draft.body_html, image_url: draft.image_url, auto_link: draft.auto_link, signature_id: draft.signature_id } } : null);
 
   return (
     <div className="copy-layout">
@@ -193,12 +190,10 @@ function EmailsTab({ kind, req }: { kind: 'first' | 'followup'; req: number }) {
             </div>
 
             <div className="field"><label>Preview, with a sample contact</label>
-              <div className="small muted" style={{ marginBottom: 6 }}>Subject: <b style={{ fontWeight: 500, color: 'var(--text)' }}>{rendered?.subject || '(empty)'}</b></div>
-              <iframe title="Email preview" className="email-frame" sandbox="" srcDoc={iframeDoc(rendered?.html || '')} />
-              {emptyLinks.map((m) => (
-                <div key={m} className="warn" style={{ marginTop: 6 }}><AlertTriangle {...iconProps} />{`{{${m}}}`} has no URL yet. Fill it in on the Links tab. Emails using it will not send.</div>
-              ))}
-              {unknownVars.length > 0 && <div className="help">Unknown variables: {unknownVars.join(', ')}.</div>}
+              <div className="small muted" style={{ marginBottom: 6 }}>Subject: <b style={{ fontWeight: 500, color: 'var(--text)' }}>{preview?.subject || '(empty)'}</b></div>
+              <iframe title="Email preview" className="email-frame" sandbox="" srcDoc={iframeDoc(preview?.html || '')} />
+              {previewError && <div className="warn" style={{ marginTop: 6 }}><AlertTriangle {...iconProps} />{previewError}</div>}
+              {preview?.problems?.map((m) => <div key={m} className="warn" style={{ marginTop: 6 }}><AlertTriangle {...iconProps} />{m}. Emails like this will not send.</div>)}
             </div>
           </div>
         )}
@@ -294,7 +289,7 @@ function SignaturesTab({ req }: { req: number }) {
   useCreateRequest(req, () => { setDraft({ ...blankSig(), id: uid() }); setDirty(false); });
 
   const exists = (id: string) => d.signatures.some((s) => s.id === id);
-  const links = useMemo(() => resolveLinks(d), [d.links]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { preview } = usePreview(draft ? { signature: { html: draft.html, image_url: draft.image_url } } : null);
 
   const persist = useDebounced((g: Signature) => {
     if (!g.name.trim()) return;
@@ -317,8 +312,6 @@ function SignaturesTab({ req }: { req: number }) {
     mutate('deleteSignature', { id: g.id }, (x) => ({ ...x, signatures: x.signatures.filter((o) => o.id !== g.id), copies: x.copies.map((c) => (c.signature_id === g.id ? { ...c, signature_id: '' } : c)) }));
     setDraft(null);
   };
-
-  const vars = { ...SAMPLE, portfolio_url: links.portfolio?.url || '', sender_name: d.settings.sender_name || 'Sehaz' };
 
   return (
     <div className="copy-layout">
@@ -345,7 +338,7 @@ function SignaturesTab({ req }: { req: number }) {
               <SavedHint show={!dirty && !!savedAt && exists(draft.id)} />
             </div>
             <div className="field"><label>Preview</label>
-              <iframe title="Signature preview" className="email-frame" sandbox="" style={{ height: 200 }} srcDoc={iframeDoc(renderSignature(draft, vars, links))} /></div>
+              <iframe title="Signature preview" className="email-frame" sandbox="" style={{ height: 200 }} srcDoc={iframeDoc(preview?.html || '')} /></div>
           </div>
         )}
       </div>

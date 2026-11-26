@@ -1,14 +1,13 @@
-import { csv, type Batch, type Contact, type Data } from '../types';
+import { csv, type Batch, type Contact, type Data, type Problem } from '../types';
 import { addDays, dateOf, diffDays, fmtDay, isWeekday, nowIso, startOfWeek, todayStr } from './dates';
 import { trackBySend } from './tracking';
-import { missingForCompany, resolveLinks } from './render';
 
 export interface AttentionItem { id: string; text: string; to: string }
 export interface HeatDay { first: number; fu: number }
 
 export const batchSize = (b: Batch) => csv(b.contact_ids).length;
 
-export function computeStats(d: Data) {
+export function computeStats(d: Data, problems: Problem[] = []) {
   const today = todayStr();
   const now = nowIso();
   const weekStart = startOfWeek(today);
@@ -86,17 +85,7 @@ export function computeStats(d: Data) {
   });
   d.batches.filter((b) => b.status === 'partial').slice(-5).forEach((b) =>
     attention.push({ id: 'p' + b.id, text: `A batch for ${co(b.company_id)?.name || 'a company'} on ${fmtDay(dateOf(b.scheduled_at))} was only partly sent.`, to: '/logs' }));
-  d.companies.filter((c) => c.status === 'active').forEach((c) => {
-    const hasLines = d.lines.some((l) => l.company_id === c.id);
-    const links = resolveLinks(d, c.id);
-    const bad: string[] = [];
-    [...csv(c.copy_ids), ...csv(c.followup_copy_ids)].forEach((id) => {
-      const cp = d.copies.find((x) => x.id === id);
-      if (!cp) return;
-      missingForCompany(cp, c, d.settings, hasLines, links, d.signatures).forEach((v) => { if (!bad.includes(v)) bad.push(v); });
-    });
-    if (bad.length) attention.push({ id: 'v' + c.id, text: `${c.name}: a chosen email uses ${bad.map((v) => `{{${v}}}`).join(', ')}, which is not filled in.`, to: `/companies/${c.id}` });
-  });
+  problems.forEach((p) => attention.push({ id: 'v' + p.contact_id, text: `${co(p.company_id)?.name || 'A company'}: ${p.messages.join('. ')}. Not sending until fixed.`, to: `/companies/${p.company_id}` }));
 
   // funnel: people emailed in the last 30 days, and how far each got (opens are approximate)
   const since30 = addDays(today, -30);

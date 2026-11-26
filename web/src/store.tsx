@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, call, isConfigured } from './api';
-import type { Data, Delta, Table } from './types';
+import type { Data, Delta, Problem, Table } from './types';
 
 const KEYS: Record<Table, keyof Data> = {
   Companies: 'companies', Contacts: 'contacts', Lines: 'lines', Copies: 'copies', Batches: 'batches', SendLog: 'sendlog', Links: 'links', Signatures: 'signatures',
@@ -43,6 +43,8 @@ interface Store {
   error: string;
   saving: boolean;
   savedAt: number | null;
+  /** emails that would not render cleanly, checked by the server */
+  problems: Problem[];
   toasts: Toast[];
   reload: (quiet?: boolean) => Promise<void>;
   /** Apply an optimistic change locally, call the server, then reconcile with the delta it returns. */
@@ -63,6 +65,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
+  const [problems, setProblems] = useState<Problem[]>([]);
 
   const toast = useCallback((kind: Toast['kind'], text: string) => {
     const id = ++toastId.current;
@@ -94,6 +97,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [data]);
 
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded || status !== 'ready') return;
+    const t = setTimeout(() => {
+      call<{ problems: Problem[] }>('checkEmails').then((r) => setProblems(r.problems || [])).catch(() => { /* older backend or offline */ });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [loaded, status, savedAt]);
+
   const patch = useCallback((fn: (d: Data) => Data) => setData((d) => (d ? fn(d) : d)), []);
 
   const mutate: Store['mutate'] = useCallback(async (action, payload, optimistic) => {
@@ -120,8 +132,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [reload, toast]);
 
   const value = useMemo<Store>(() => ({
-    data, status, error, saving: pending > 0, savedAt, toasts, reload, mutate, patch, toast,
-  }), [data, status, error, pending, savedAt, toasts, reload, mutate, patch, toast]);
+    data, status, error, saving: pending > 0, savedAt, problems, toasts, reload, mutate, patch, toast,
+  }), [data, status, error, pending, savedAt, problems, toasts, reload, mutate, patch, toast]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

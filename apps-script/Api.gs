@@ -102,8 +102,11 @@ function getCalendar_(p) {
   };
 }
 
-function previewEmail_(p) {
-  var S = settings_();
+function previewLine_(c, company) {
+  return c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
+}
+
+function previewContext_(p) {
   var c = byId_('Contacts', p.contact_id);
   if (!c) throw new Error('Contact not found');
   var company = byId_('Companies', c.company_id);
@@ -115,26 +118,78 @@ function previewEmail_(p) {
       (firstId && byId_('Copies', firstId));
   }
   if (!copy) throw new Error('This company has no copy selected yet.');
-  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
-  var r = renderEmail_(c, company, copy, S, { line: line });
-  r.to = c.email;
-  r.copy_id = copy.id;
+  return { c: c, company: company, copy: copy, line: previewLine_(c, company) };
+}
+
+function previewEmail_(p) {
+  var x = previewContext_(p);
+  var r = renderEmail(x.c, x.company, x.copy, settings_(), { line: x.line, highlight: true });
+  r.problems = r.missing.map(function (m) { return problemText_(m, x.c); });
+  r.to = x.c.email;
+  r.copy_id = x.copy.id;
   return r;
 }
 
 function sendTest_(p) {
   var S = settings_();
-  var r = previewEmail_(p);
-  if (r.missing.length) throw new Error('Missing ' + r.missing.map(function (v) { return '{{' + v + '}}'; }).join(', '));
+  var x = previewContext_(p);
+  var banner = 'Test email. Real recipient would be ' + x.c.email + '.';
+  var r = renderEmail(x.c, x.company, x.copy, S, { line: x.line, banner: banner });
+  if (r.missing.length) throw new Error(problemsText_(r.missing, x.c));
   var to = S.test_email || Session.getEffectiveUser().getEmail();
-  var banner = 'Test email. Real recipient would be ' + r.to + '.';
-  var c = byId_('Contacts', p.contact_id);
-  var company = byId_('Companies', c.company_id);
-  var copy = byId_('Copies', r.copy_id);
-  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
-  var withBanner = renderEmail_(c, company, copy, S, { line: line, banner: banner });
-  GmailApp.sendEmail(to, withBanner.subject, withBanner.plain, { htmlBody: withBanner.html, name: S.sender_name });
+  GmailApp.sendEmail(to, r.subject, r.plain, { htmlBody: r.html, name: S.sender_name });
   return { sent_to: to };
+}
+
+/** Content tab previews (a copy or signature draft) with a sample contact, through the same renderer. */
+function renderPreview_(p) {
+  var S = settings_();
+  var contact = { id: '', name: 'Priya Sharma', first_name: 'Priya', role: 'Head of Product', email: 'priya@example.com', linkedin_url: 'https://linkedin.com/in/priya' };
+  var company = {
+    id: '', name: 'Northwind', industry: 'Software', domain: 'example.com', website: 'https://example.com',
+    opening_title: 'Senior Product Designer', opening_url: 'https://example.com/careers/design', pitch_page_url: 'https://example.com/pitch'
+  };
+  var opts = { line: 'I liked how your onboarding flow explains pricing before asking for a card.', highlight: true };
+  var copy = p.copy || { subject: '', body_html: '', signature_id: 'none', auto_link: false, image_url: '' };
+  if (p.signature) opts.signature = p.signature;
+  var r = renderEmail(contact, company, copy, S, opts);
+  r.problems = r.missing.map(function (m) { return problemText_(m, contact); });
+  return r;
+}
+
+/** Why a contact's next email would not render cleanly (empty list when it would). */
+function contactProblems_(c, company, S) {
+  var followup = c.status === 'sent' || c.status === 'followed_up';
+  var ids;
+  if (followup) ids = c.followup_override_id ? [c.followup_override_id] : csv_(company.followup_copy_ids);
+  else if (c.assigned_copy_id || c.copy_override_id) ids = [c.assigned_copy_id || c.copy_override_id];
+  else ids = csv_(company.copy_ids);
+  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
+  var found = [];
+  ids.forEach(function (id) {
+    var copy = byId_('Copies', id);
+    if (!copy) return;
+    renderEmail(c, company, copy, S, { line: line, noSubject: followup }).missing.forEach(function (m) {
+      var text = problemText_(m, c);
+      if (found.indexOf(text) < 0) found.push(text);
+    });
+  });
+  return found;
+}
+
+function checkEmails_() {
+  var S = settings_();
+  var out = [];
+  getAll_('Contacts').forEach(function (c) {
+    if (['draft', 'ready', 'scheduled', 'sent', 'followed_up'].indexOf(c.status) < 0) return;
+    // people already emailed only matter while a follow-up is queued
+    if ((c.status === 'sent' || c.status === 'followed_up') && !c.batch_id) return;
+    var company = byId_('Companies', c.company_id);
+    if (!company || company.status === 'replied' || company.status === 'done') return;
+    var messages = contactProblems_(c, company, S);
+    if (messages.length) out.push({ contact_id: c.id, company_id: c.company_id, messages: messages });
+  });
+  return { problems: out };
 }
 
 // ---------- write actions ----------
@@ -399,6 +454,8 @@ var ACTIONS = {
   saveCopy: { fn: saveCopy_, write: true },
   archiveCopy: { fn: archiveCopy_, write: true },
   previewEmail: { fn: previewEmail_ },
+  renderPreview: { fn: renderPreview_ },
+  checkEmails: { fn: checkEmails_ },
   sendTest: { fn: sendTest_ },
   listBatches: { fn: listBatches_ },
   rescheduleBatch: { fn: function (p) { return rescheduleBatch_(p.id, p.scheduled_at); }, write: true },

@@ -352,11 +352,18 @@ function ensureMigrated_() {
 }
 /**
  * Render.gs — template + contact + company → final email (subject, HTML, plain).
- * Order: variables → {{link:key}} / href="link:key" → auto-link words → signature.
- * The same logic is mirrored in web/src/lib/render.ts for the live Content preview.
+ * Order: normalise placeholders → variables → {{link:key}} / href="link:key" → auto-link words → signature.
+ * Nothing else (front end included) replaces variables.
  */
 
 var VAR_NAMES = ['first_name', 'name', 'role', 'company', 'line', 'opening_title', 'opening_url', 'pitch_page_url', 'portfolio_url', 'sender_name'];
+
+/** Every name that can be used as a variable: the built-ins plus any Contacts, Companies or Settings column. */
+function knownVars_() {
+  var seen = {};
+  VAR_NAMES.concat(SCHEMA.Contacts, SCHEMA.Companies, Object.keys(DEFAULT_SETTINGS)).forEach(function (k) { seen[k] = true; });
+  return seen;
+}
 
 function escHtml_(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -383,41 +390,86 @@ function linkMap_(companyId, contactId) {
   return map;
 }
 
+/** Variable map built from the data: Settings, then company columns, then contact columns, then the named ones. */
 function varsFor_(contact, company, S, lineOverride, links) {
-  return {
-    first_name: contact.first_name || String(contact.name || '').split(/\s+/)[0] || '',
-    name: contact.name || '',
-    role: contact.role || '',
-    company: company.name || '',
-    line: lineOverride !== undefined ? lineOverride : (contact.assigned_line || ''),
-    opening_title: company.opening_title || '',
-    opening_url: company.opening_url || '',
-    pitch_page_url: company.pitch_page_url || '',
-    portfolio_url: links && links.portfolio ? links.portfolio.url : '',
-    sender_name: S.sender_name || ''
+  var vars = {};
+  var put = function (o) {
+    Object.keys(o || {}).forEach(function (k) {
+      if (k === '_row') return;
+      var v = o[k];
+      vars[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : toStr_(v);
+    });
   };
+  put(S);
+  put(company);
+  put(contact);
+  vars.first_name = contact.first_name || String(contact.name || '').split(/\s+/)[0] || '';
+  vars.name = contact.name || '';
+  vars.role = contact.role || '';
+  vars.company = company.name || '';
+  vars.line = lineOverride !== undefined ? lineOverride : (contact.assigned_line || '');
+  vars.opening_title = company.opening_title || '';
+  vars.opening_url = company.opening_url || '';
+  vars.pitch_page_url = company.pitch_page_url || '';
+  vars.portfolio_url = links && links.portfolio ? links.portfolio.url : '';
+  vars.sender_name = S.sender_name || '';
+  return vars;
+}
+
+/**
+ * Rewrites every way of typing a variable to {{name}}: {{ Role }}, {role}, [role], braces typed as HTML entities,
+ * &nbsp; inside braces, and rich-text tags splitting the braces or the name. Tags found inside are kept after it.
+ * Single braces and square brackets only count around a known name.
+ */
+function normalizeVars_(text) {
+  var known = knownVars_();
+  var s = String(text || '')
+    .replace(/&#123;|&#x7b;|&lbrace;|&lcub;/gi, '{').replace(/&#125;|&#x7d;|&rbrace;|&rcub;/gi, '}')
+    .replace(/&#91;|&#x5b;|&lsqb;|&lbrack;/gi, '[').replace(/&#93;|&#x5d;|&rsqb;|&rbrack;/gi, ']');
+  var re = /(\{(?:<[^>]*>)*\{|\{|\[)((?:<[^>]*>|[^{}\[\]<>]){1,200}?)(\}(?:<[^>]*>)*\}|\}|\])/g;
+  return s.replace(re, function (m, open, inner, close) {
+    var dbl = open.length > 1;
+    if (dbl !== (close.length > 1)) return m;
+    if (!dbl && (open === '{') !== (close === '}')) return m;
+    var tags = (open + inner + close).match(/<[^>]*>/g) || [];
+    var name = inner.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0|\u200b/g, ' ').trim().toLowerCase();
+    var link = /^link\s*:\s*([\w-]+)$/.exec(name);
+    if (link) return dbl ? '{{link:' + link[1] + '}}' + tags.join('') : m;
+    var key = name.replace(/[\s-]+/g, '_');
+    if (!/^\w{1,40}$/.test(key) || (!dbl && !known[key])) return m;
+    return '{{' + key + '}}' + tags.join('');
+  });
 }
 
 function usedVars_(text) {
   var found = [];
-  String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, v) {
+  normalizeVars_(text).replace(/\{\{(\w+)\}\}/g, function (m, v) {
     if (found.indexOf(v) < 0) found.push(v);
     return m;
   });
   return found;
 }
 
+/** Braces or brackets still touching a variable name, or a leftover {{ or }}, in text the reader would see. */
+function strayRe_() {
+  var names = Object.keys(knownVars_()).join('|');
+  return new RegExp('[{}\\[\\]]+\\s*(?:' + names + ')\\b[{}\\[\\]]*|\\b(?:' + names + ')\\s*[{}\\[\\]]+|\\{\\{|\\}\\}', 'gi');
+}
+
 /** Link keys referenced explicitly, as {{link:key}} or href="link:key". */
 function usedLinkKeys_(text) {
   var found = [];
+  text = normalizeVars_(text);
   var add = function (m, k) { if (found.indexOf(k) < 0) found.push(k); return m; };
   String(text || '').replace(/\{\{\s*link:([\w-]+)\s*\}\}/g, add).replace(/href="link:([\w-]+)"/g, add);
   return found;
 }
 
-function fill_(text, vars, escape) {
-  return String(text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, function (m, v) {
+/** Replaces canonical {{name}} tokens. With keep, an empty or unknown variable stays visible (previews only). */
+function fill_(text, vars, escape, keep) {
+  return String(text || '').replace(/\{\{(\w+)\}\}/g, function (m, v) {
     var val = vars[v] === undefined ? '' : String(vars[v]);
+    if (!val && keep && v !== 'line') return '<mark>{{' + v + '}}</mark>';
     return escape ? escHtml_(val) : val;
   });
 }
@@ -486,26 +538,49 @@ function signatureFor_(copy) {
   return where_('Signatures', function (s) { return s.is_default; })[0] || null;
 }
 
+/** Human wording for one entry of `missing`. */
+function problemText_(code, contact) {
+  var who = (contact && (contact.first_name || contact.name)) || 'this contact';
+  if (code.indexOf('link:') === 0) return 'Link "' + code.slice(5) + '" has no URL for ' + who;
+  if (code.indexOf('stray:') === 0) return 'Unfinished placeholder "' + code.slice(6) + '" in the email for ' + who;
+  if (!knownVars_()[code]) return '{{' + code + '}} is not a known variable (' + who + ')';
+  var label = code.replace(/_/g, ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1) + ' is missing for ' + who;
+}
+
+function problemsText_(missing, contact) {
+  return missing.map(function (m) { return problemText_(m, contact); }).join('. ') + '.';
+}
+
 /**
- * Returns { subject, html, plain, missing[], links_used[] }. `missing` lists variables or links that are
- * used but empty / unknown; callers must refuse to send when non-empty.
- * opts: { banner: string, line: string, sendId: string }  (sendId + tracking on + site_url → pixel and click links)
+ * The only place variables are replaced. Every send, scheduling check, preview and test goes through it.
+ * copyOrBody: a Copies row (or draft), or an HTML string.
+ * Returns { subject, html, plain, missing[], links_used[] }; callers must refuse to send when `missing` is non-empty.
+ * opts: { banner, line, sendId, highlight, noSubject, signature }
+ *   sendId + tracking on + site_url adds the pixel and click links; highlight marks unresolved placeholders (previews);
+ *   noSubject skips the subject check (follow-ups reuse the thread's subject).
  */
-function renderEmail_(contact, company, copy, S, opts) {
+function renderEmail(contact, company, copyOrBody, S, opts) {
+  S = S || settings_();
   opts = opts || {};
+  var copy = typeof copyOrBody === 'string' ? { subject: '', body_html: copyOrBody, signature_id: '', auto_link: true, image_url: '' } : copyOrBody;
   var links = linkMap_(company.id, contact.id);
   var vars = varsFor_(contact, company, S, opts.line, links);
-  var sig = signatureFor_(copy);
-  var sigHtml = sig ? sig.html : '';
-  var all = String(copy.subject) + '\n' + String(copy.body_html) + '\n' + sigHtml;
+  vars.line = fill_(normalizeVars_(vars.line), vars, false); // a saved line may itself use variables
+  var sig = opts.signature !== undefined ? opts.signature : signatureFor_(copy);
+  var subjectTpl = normalizeVars_(copy.subject);
+  var bodyTpl = normalizeVars_(copy.body_html);
+  var sigTpl = sig ? normalizeVars_(sig.html) : '';
+  var all = (opts.noSubject ? '' : subjectTpl) + '\n' + bodyTpl + '\n' + sigTpl;
 
   var missing = [];
+  var addMissing = function (x) { if (missing.indexOf(x) < 0) missing.push(x); };
   usedVars_(all).forEach(function (v) {
     if (v === 'line') return; // the personal line is optional: blank when none is set
-    if (missing.indexOf(v) < 0 && (VAR_NAMES.indexOf(v) < 0 || !vars[v])) missing.push(v);
+    if (vars[v] === undefined || vars[v] === '') addMissing(v);
   });
   usedLinkKeys_(all).forEach(function (k) {
-    if (!links[k] || !links[k].url) missing.push('link:' + k);
+    if (!links[k] || !links[k].url) addMissing('link:' + k);
   });
 
   var used = {};
@@ -513,17 +588,41 @@ function renderEmail_(contact, company, copy, S, opts) {
   var href = function (k, l) {
     return track && l.track_clicks !== false ? S.site_url + '/r/' + opts.sendId + '/' + k : l.url;
   };
-  var subject = fill_(copy.subject, vars, false).replace(/\{\{\s*link:([\w-]+)\s*\}\}/g, function (m, k) {
-    return links[k] ? links[k].label : '';
+  var keep = !!opts.highlight;
+  var linkLabel = function (m, k) { return links[k] ? links[k].label : ''; };
+  var subject = fill_(subjectTpl, vars, false).replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
+  var body = resolveLinkTokens_(fill_(bodyTpl, vars, true, keep), links, used, href);
+  var sigBody = sig ? resolveLinkTokens_(fill_(sigTpl, vars, true, keep), links, used, href) : '';
+
+  // anything still looking like a placeholder in the visible text blocks the send
+  var visible = function (h) { return h.replace(/<mark>[\s\S]*?<\/mark>/g, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '); };
+  var stray = strayRe_();
+  var wrapped = /[{\[]\s*\{\{\w+\}\}[}\]]*|\{\{\w+\}\}\s*[}\]]+/g; // e.g. {[role]}: extra braces around a variable
+  [opts.noSubject ? '' : subjectTpl, visible(bodyTpl), visible(sigTpl)].forEach(function (t) {
+    (t.match(wrapped) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
   });
-  var body = resolveLinkTokens_(fill_(copy.body_html, vars, true), links, used, href);
+  [opts.noSubject ? '' : subject, visible(body), visible(sigBody)].forEach(function (t) {
+    (t.match(stray) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
+  });
+  if (keep) {
+    var mark = function (h) {
+      return h.split(/(<mark>[\s\S]*?<\/mark>|<[^>]+>)/).map(function (part) {
+        return part.charAt(0) === '<' ? part : part.replace(strayRe_(), '<mark>$&</mark>');
+      }).join('');
+    };
+    body = mark(body);
+    sigBody = mark(sigBody);
+    // the subject is shown as plain text, so unresolved variables stay written out
+    subject = subjectTpl.replace(/\{\{(\w+)\}\}/g, function (m, v) { return vars[v] || v === 'line' ? (vars[v] || '') : m; })
+      .replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
+  }
   if (copy.auto_link) body = autoLink_(body, links, used, href);
 
   var parts = [body];
   if (copy.image_url) parts.push('<div><img src="' + escHtml_(copy.image_url) + '" style="max-width:480px;height:auto;" alt=""></div>');
   var sigRendered = '';
   if (sig) {
-    sigRendered = resolveLinkTokens_(fill_(sig.html, vars, true), links, used, href);
+    sigRendered = sigBody;
     var sigInner = sigRendered;
     if (sig.image_url) sigInner += '<div style="margin-top:8px"><img src="' + escHtml_(sig.image_url) + '" style="max-width:480px;height:auto;" alt=""></div>';
     parts.push('<div style="margin-top:16px">' + sigInner + '</div>');
@@ -697,9 +796,9 @@ function setReady_(ids, ready) {
     if (!copyId) { errors.push({ contact_id: c.id, message: 'Pick at least one copy for this company first.' }); return; }
     var line = assignLine_(c);
     var copy = byId_('Copies', copyId);
-    var probe = renderEmail_(c, company, copy, S, { line: line });
+    var probe = renderEmail(c, company, copy, S, { line: line });
     if (probe.missing.length) {
-      errors.push({ contact_id: c.id, message: 'Missing ' + probe.missing.map(function (v) { return '{{' + v + '}}'; }).join(', ') + '.' });
+      errors.push({ contact_id: c.id, message: problemsText_(probe.missing, c) });
       return;
     }
     update_('Contacts', c.id, { status: 'ready', assigned_line: line, assigned_copy_id: copyId });
@@ -772,7 +871,8 @@ function planBatches_(companyIds, start, time, spacing, dryRun) {
   companyIds.forEach(function (cid) {
     var company = byId_('Companies', cid);
     if (!company) return;
-    var ready = where_('Contacts', function (c) { return c.company_id === cid && c.status === 'ready' && !c.batch_id; });
+    // people whose email would not render cleanly are never scheduled; they show on the company page and in Needs attention
+    var ready = where_('Contacts', function (c) { return c.company_id === cid && c.status === 'ready' && !c.batch_id && !contactProblems_(c, company, S).length; });
     if (!ready.length) return;
     var size = company.batch_size || 4;
     var taken = companyFirstBatchDates_(cid);
@@ -963,8 +1063,8 @@ function sendOne_(batch, c, company, S) {
     if (isFollowup && !c.thread_id && !S.test_mode) throw new Error('No thread to reply to');
     var banner = S.test_mode ? 'Test mode. This would have gone to ' + c.name + ' <' + c.email + '>.' : '';
     var sendId = uid_();
-    var r = renderEmail_(c, company, copy, S, { banner: banner, sendId: sendId });
-    if (r.missing.length) throw new Error('Missing variable: ' + r.missing.join(', '));
+    var r = renderEmail(c, company, copy, S, { banner: banner, sendId: sendId, noSubject: isFollowup });
+    if (r.missing.length) throw new Error(problemsText_(r.missing, c));
 
     if (S.test_mode) {
       if (!S.test_email) throw new Error('Test mode is on but test_email is not set');
@@ -1003,7 +1103,7 @@ function sendDue_(S) {
     var company = fresh_('Companies', batch.company_id);
     if (!company) { update_('Batches', batch.id, { status: 'cancelled', reason: 'Company removed' }); return; }
     if (company.status === 'paused' || company.status === 'done' || company.status === 'replied') return;
-    var sent = 0, errors = 0, remaining = 0;
+    var sent = 0, errors = 0, remaining = 0, held = 0;
     var sentNames = [], skippedNames = [], stopped = false;
 
     csv_(batch.contact_ids).forEach(function (id) {
@@ -1018,6 +1118,8 @@ function sendDue_(S) {
       var eligible = c && c.batch_id === batch.id && !c.replied_at &&
         (batch.type === 'first' ? c.status === 'scheduled' : (c.status === 'sent' || c.status === 'followed_up'));
       if (!eligible) return;
+      // a follow-up that would not render cleanly waits in the batch until fixed (it is listed in Needs attention)
+      if (batch.type === 'followup' && contactProblems_(c, company, S).length) { held++; return; }
 
       if (S.test_mode) {
         if (!alreadyTested_(batch.id, c.id)) sendOne_(batch, c, company, S);
@@ -1045,7 +1147,7 @@ function sendDue_(S) {
       });
       return;
     }
-    if (S.test_mode || remaining > 0) return; // batch stays planned
+    if (S.test_mode || remaining > 0 || held > 0) return; // batch stays planned
     var status = sent === 0 && errors === 0 ? 'cancelled' : (errors > 0 ? 'partial' : 'sent');
     update_('Batches', batch.id, { status: status, sent_at: now });
   });
@@ -1615,8 +1717,11 @@ function getCalendar_(p) {
   };
 }
 
-function previewEmail_(p) {
-  var S = settings_();
+function previewLine_(c, company) {
+  return c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
+}
+
+function previewContext_(p) {
   var c = byId_('Contacts', p.contact_id);
   if (!c) throw new Error('Contact not found');
   var company = byId_('Companies', c.company_id);
@@ -1628,26 +1733,78 @@ function previewEmail_(p) {
       (firstId && byId_('Copies', firstId));
   }
   if (!copy) throw new Error('This company has no copy selected yet.');
-  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
-  var r = renderEmail_(c, company, copy, S, { line: line });
-  r.to = c.email;
-  r.copy_id = copy.id;
+  return { c: c, company: company, copy: copy, line: previewLine_(c, company) };
+}
+
+function previewEmail_(p) {
+  var x = previewContext_(p);
+  var r = renderEmail(x.c, x.company, x.copy, settings_(), { line: x.line, highlight: true });
+  r.problems = r.missing.map(function (m) { return problemText_(m, x.c); });
+  r.to = x.c.email;
+  r.copy_id = x.copy.id;
   return r;
 }
 
 function sendTest_(p) {
   var S = settings_();
-  var r = previewEmail_(p);
-  if (r.missing.length) throw new Error('Missing ' + r.missing.map(function (v) { return '{{' + v + '}}'; }).join(', '));
+  var x = previewContext_(p);
+  var banner = 'Test email. Real recipient would be ' + x.c.email + '.';
+  var r = renderEmail(x.c, x.company, x.copy, S, { line: x.line, banner: banner });
+  if (r.missing.length) throw new Error(problemsText_(r.missing, x.c));
   var to = S.test_email || Session.getEffectiveUser().getEmail();
-  var banner = 'Test email. Real recipient would be ' + r.to + '.';
-  var c = byId_('Contacts', p.contact_id);
-  var company = byId_('Companies', c.company_id);
-  var copy = byId_('Copies', r.copy_id);
-  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
-  var withBanner = renderEmail_(c, company, copy, S, { line: line, banner: banner });
-  GmailApp.sendEmail(to, withBanner.subject, withBanner.plain, { htmlBody: withBanner.html, name: S.sender_name });
+  GmailApp.sendEmail(to, r.subject, r.plain, { htmlBody: r.html, name: S.sender_name });
   return { sent_to: to };
+}
+
+/** Content tab previews (a copy or signature draft) with a sample contact, through the same renderer. */
+function renderPreview_(p) {
+  var S = settings_();
+  var contact = { id: '', name: 'Priya Sharma', first_name: 'Priya', role: 'Head of Product', email: 'priya@example.com', linkedin_url: 'https://linkedin.com/in/priya' };
+  var company = {
+    id: '', name: 'Northwind', industry: 'Software', domain: 'example.com', website: 'https://example.com',
+    opening_title: 'Senior Product Designer', opening_url: 'https://example.com/careers/design', pitch_page_url: 'https://example.com/pitch'
+  };
+  var opts = { line: 'I liked how your onboarding flow explains pricing before asking for a card.', highlight: true };
+  var copy = p.copy || { subject: '', body_html: '', signature_id: 'none', auto_link: false, image_url: '' };
+  if (p.signature) opts.signature = p.signature;
+  var r = renderEmail(contact, company, copy, S, opts);
+  r.problems = r.missing.map(function (m) { return problemText_(m, contact); });
+  return r;
+}
+
+/** Why a contact's next email would not render cleanly (empty list when it would). */
+function contactProblems_(c, company, S) {
+  var followup = c.status === 'sent' || c.status === 'followed_up';
+  var ids;
+  if (followup) ids = c.followup_override_id ? [c.followup_override_id] : csv_(company.followup_copy_ids);
+  else if (c.assigned_copy_id || c.copy_override_id) ids = [c.assigned_copy_id || c.copy_override_id];
+  else ids = csv_(company.copy_ids);
+  var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
+  var found = [];
+  ids.forEach(function (id) {
+    var copy = byId_('Copies', id);
+    if (!copy) return;
+    renderEmail(c, company, copy, S, { line: line, noSubject: followup }).missing.forEach(function (m) {
+      var text = problemText_(m, c);
+      if (found.indexOf(text) < 0) found.push(text);
+    });
+  });
+  return found;
+}
+
+function checkEmails_() {
+  var S = settings_();
+  var out = [];
+  getAll_('Contacts').forEach(function (c) {
+    if (['draft', 'ready', 'scheduled', 'sent', 'followed_up'].indexOf(c.status) < 0) return;
+    // people already emailed only matter while a follow-up is queued
+    if ((c.status === 'sent' || c.status === 'followed_up') && !c.batch_id) return;
+    var company = byId_('Companies', c.company_id);
+    if (!company || company.status === 'replied' || company.status === 'done') return;
+    var messages = contactProblems_(c, company, S);
+    if (messages.length) out.push({ contact_id: c.id, company_id: c.company_id, messages: messages });
+  });
+  return { problems: out };
 }
 
 // ---------- write actions ----------
@@ -1912,6 +2069,8 @@ var ACTIONS = {
   saveCopy: { fn: saveCopy_, write: true },
   archiveCopy: { fn: archiveCopy_, write: true },
   previewEmail: { fn: previewEmail_ },
+  renderPreview: { fn: renderPreview_ },
+  checkEmails: { fn: checkEmails_ },
   sendTest: { fn: sendTest_ },
   listBatches: { fn: listBatches_ },
   rescheduleBatch: { fn: function (p) { return rescheduleBatch_(p.id, p.scheduled_at); }, write: true },
