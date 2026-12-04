@@ -1,48 +1,57 @@
-# Outreach: setup
+# Outreach
 
-One-time setup (about 15 minutes). Test mode is on by default, so nothing goes to a real person until you turn it off in Settings.
+A personal cold-email tool for job hunting: add companies, write once, send in small batches from your own Gmail, and stop as soon as someone replies.
 
-1. **Install clasp and log in**
-   ```bash
-   npm i -g @google/clasp
-   clasp login
-   ```
-2. Turn on the Apps Script API at https://script.google.com/home/usersettings.
-3. **Create a Google Sheet** (blank). Copy its ID from the URL.
-4. **Create the script** from the `apps-script/` folder:
-   ```bash
-   cd apps-script
-   clasp create --type standalone --title Outreach
-   clasp push
-   ```
-   When asked about `appsscript.json`, accept the overwrite.
-5. In the Apps Script editor: Project Settings → Script Properties, add
-   - `SHEET_ID` = the Sheet ID from step 3
-   - `API_TOKEN` = a long random string (for example `openssl rand -hex 32`)
-6. In the editor, pick `setup` in the function menu and press Run. Approve the permissions. It creates the Sheet tabs, seeds roles and settings, and installs the 10-minute trigger.
-7. **Deploy** → New deployment → Web app. Execute as: Me. Who has access: Anyone. Copy the Web App URL.
-   Later re-deploys keep the same URL:
-   ```bash
-   clasp push
-   clasp deploy -i <deploymentId>
-   ```
-8. **Front end**
-   ```bash
-   cd web
-   cp .env.example .env     # paste the Web App URL into VITE_API_URL
-   npm install
-   npm run dev
-   ```
-   Open the app, go to Settings, paste the `API_TOKEN`, press Save and connect.
-9. Deploy `web/` to Vercel (framework: Vite, root directory: `web`). Add `VITE_API_URL` as an environment variable.
+**Built by:** [Sehaz Nagpal](https://sehaznagpal.vercel.app)
 
-## Before sending for real
-- Settings → set a test email; in Content → Signatures write your signature; then try **Send test to me** on a company page.
-- Leave test mode on and mark a few people ready. Batches send to your test address only (once each) so you can check timing.
-- Turn test mode off when you are happy.
+![The Outreach dashboard with demo data: next batch, weekly goal, activity grid and a funnel from sent to replied](docs/screenshot.png)
 
-## Notes
-- Emails go out around the scheduled time, within about ten minutes.
-- After updating the backend code, paste `paste/Code.gs` over the old code, then run `setup` once (it keeps your data) and redeploy with Deploy → Manage deployments → pencil → New version.
-- Test sends are logged in SendLog as `test` and never count toward the daily cap or the stats.
-- Email images: put files in `web/public/email/` and paste the full Vercel URL in the copy's Image URL field.
+## Why I built it
+I was sending job outreach by hand and wanted it to be consistent and personal without paying for a sales tool.
+
+## What it does
+- Keeps a page per company, with people, shared inboxes, notes and personal lines.
+- Sends in small, scheduled batches from your own Gmail, with follow-ups in the same thread.
+- Lets you use shared email copies, or write a custom one for a single company.
+- Stops outreach to a whole company when anyone there replies.
+- Shows what was sent, opened (approximate), clicked and replied to.
+
+![A company page with demo people, chosen email copies and personal lines](docs/company-page.png)
+
+## Design decisions
+- **One reply stops the whole company:** nobody gets chased after a colleague has already answered. The trade-off is that you resume by hand if the reply was a dead end.
+- **A broken email never sends:** if a variable is empty or unknown, the email is held and the app says what is missing. A held email is better than "Hi {{first_name}}".
+- **The personal line is optional:** copies are written to work without it, so personalising never blocks sending.
+- **A Google Sheet is the database:** it is free and readable, at the cost of speed. The interface updates first and confirms afterwards.
+
+## How it works
+
+```
+┌──────────────────────────┐      POST (JSON as text/plain)     ┌───────────────────────────┐
+│  web/  (Vite + React)    │  ───────────────────────────────▶  │  apps-script/             │
+│  hosted on Netlify       │  ◀───────────────────────────────  │  Gmail sending, triggers  │
+│  open and click functions│ ───────────── events ────────────▶ │  reply detection          │
+└──────────────────────────┘                                    └─────────────┬─────────────┘
+                                                                              │
+                                                                ┌─────────────▼─────────────┐
+                                                                │  Google Sheet = database  │
+                                                                └───────────────────────────┘
+```
+
+## What I'd measure
+Reply rate per email copy, which the Content page shows once a copy has 20 sends. Opens are only approximate.
+
+## What I'd do differently
+Test real sending earlier. Follow-ups once went to my own address, which a short live run would have caught.
+
+## Built with
+React, TypeScript, Vite, Google Apps Script, Gmail, Google Sheets and Netlify Functions. Built with Claude Code from a written spec: [`SPEC.md`](SPEC.md) describes the product and [`CLAUDE.md`](CLAUDE.md) holds the rules the AI worked to.
+
+## Run it yourself
+You need your own Google account, Sheet and Netlify site. Follow [`docs/SETUP.md`](docs/SETUP.md).
+
+```bash
+cd web
+npm install
+npm run dev
+```
