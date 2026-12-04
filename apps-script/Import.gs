@@ -4,7 +4,11 @@
  * No paid services and no API keys. People and emails are added by hand in the app.
  */
 
-var SCOUT_SHEET_ID = '14643kPh4A2IzZJQFfs0aUTX-PpXEUMMeARqNWIN7gSs';
+function scoutSheetId_() {
+  var id = PropertiesService.getScriptProperties().getProperty('SCOUT_SHEET_ID');
+  if (!id) throw new Error('SCOUT_SHEET_ID is not set in Script Properties');
+  return id;
+}
 var IMPORT_MAX_MS = 270000; // stay clear of the 6-minute limit
 
 function runDailyImport() {
@@ -113,7 +117,7 @@ function buildLines_(company, sector, description) {
 // ---------- Scout ----------
 
 function readScout_() {
-  var ss = SpreadsheetApp.openById(SCOUT_SHEET_ID);
+  var ss = SpreadsheetApp.openById(scoutSheetId_());
   var sheets = ss.getSheets();
   for (var i = 0; i < sheets.length; i++) {
     var values = sheets[i].getDataRange().getValues();
