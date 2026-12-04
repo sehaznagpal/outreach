@@ -44,7 +44,6 @@ export const fmtDay = (d: string, opts?: Intl.DateTimeFormatOptions): string =>
 export const fmtShort = (d: string): string =>
   atDate(d).toLocaleDateString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' });
 
-export const fmtWhen = (iso: string): string => `${fmtDay(dateOf(iso))} · ${timeOf(iso)}`;
 
 export const fmtMonth = (ym: string): string =>
   atDate(ym + '-01').toLocaleDateString('en-IN', { timeZone: TZ, month: 'long', year: 'numeric' });
