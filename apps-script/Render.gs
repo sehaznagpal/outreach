@@ -1,5 +1,5 @@
 /**
- * Render.gs — template + contact + company → final email (subject, HTML, plain).
+ * Render.gs: template + contact + company → final email (subject, HTML, plain).
  * Order: normalise placeholders → variables → {{link:key}} / href="link:key" → auto-link words → signature.
  * Nothing else (front end included) replaces variables.
  */

@@ -1,5 +1,5 @@
 /**
- * Scheduler.gs — batch planning, cap checks, ready → batch placement, follow-up scheduling.
+ * Scheduler.gs: batch planning, cap checks, ready → batch placement, follow-up scheduling.
  * All dates are 'yyyy-MM-dd' strings in Asia/Kolkata (no DST, fixed +05:30).
  */
 

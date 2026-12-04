@@ -1,5 +1,5 @@
 /**
- * Import.gs — import approved companies from the Scout sheet and create their company pages:
+ * Import.gs: import approved companies from the Scout sheet and create their company pages:
  * name, industry, domain, website, notes (city, sector, why fit, careers link) and a few starter lines.
  * No paid services and no API keys. People and emails are added by hand in the app.
  */

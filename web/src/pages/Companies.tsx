@@ -83,7 +83,7 @@ export function Companies({ onNew }: { onNew: () => void }) {
                       <td><Link to={`/companies/${c.id}`} className="serif" style={{ fontSize: 18 }}>{c.name}</Link></td>
                       <td className="muted">{c.industry}</td>
                       <td className="tnum">{i.contacts}</td><td className="tnum">{i.ready}</td><td className="tnum">{i.sent}</td><td className="tnum">{i.replied}</td>
-                      <td className="muted">{i.next || '—'}</td><td><CompanyStatusPill status={c.status} /></td>
+                      <td className="muted">{i.next || '-'}</td><td><CompanyStatusPill status={c.status} /></td>
                     </tr>
                   );
                 })}

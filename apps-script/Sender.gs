@@ -1,5 +1,5 @@
 /**
- * Sender.gs — the 10-minute trigger: send due batches, then check the inbox.
+ * Sender.gs: the 10-minute trigger: send due batches, then check the inbox.
  */
 
 function runTrigger() {

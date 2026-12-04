@@ -269,7 +269,7 @@ function Sidebar({ company, d, saveCompany }: { company: Company; d: Data; saveC
             {err && <div className="warn"><AlertTriangle {...iconProps} />{err}</div>}
             {prev && (
               <>
-                <div className="small muted">To {prev.to || '—'}<br />Subject: <b style={{ fontWeight: 500, color: 'var(--text)' }}>{prev.subject}</b></div>
+                <div className="small muted">To {prev.to || '-'}<br />Subject: <b style={{ fontWeight: 500, color: 'var(--text)' }}>{prev.subject}</b></div>
                 {prev.missing.length > 0 && <div className="warn"><AlertTriangle {...iconProps} />{(prev.problems || prev.missing).join('. ')}. This will not send until fixed.</div>}
                 <iframe title="Email preview" className="email-frame" sandbox="" srcDoc={iframeDoc(prev.html)} />
                 {prev.links_used && prev.links_used.length > 0 && (

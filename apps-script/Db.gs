@@ -1,5 +1,5 @@
 /**
- * Db.gs — Sheet read/write helpers. The Sheet is the database.
+ * Db.gs: Sheet read/write helpers. The Sheet is the database.
  * Every cell is stored as text (number format "@") so ISO timestamps are never
  * converted into Date cells. Types are restored on read using BOOLS / NUMS.
  */

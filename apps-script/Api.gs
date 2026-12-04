@@ -1,5 +1,5 @@
 /**
- * Api.gs — doPost router + token check, plus setup().
+ * Api.gs: doPost router + token check, plus setup().
  * Request:  { token, action, payload }   Response: { ok, data | error }
  */
 

@@ -330,8 +330,8 @@ function PasteModal({ company, d, act, addRole, onClose }: { company: Company; d
                   <tr key={i}>
                     <td><input type="checkbox" className="checkbox" aria-label={`Include ${r.name}`} checked={include(i)} onChange={(e) => setSkip({ ...skip, [i]: !e.target.checked })} /></td>
                     <td>{r.name}</td>
-                    <td className={r.newRole ? '' : 'muted'}>{r.role || '—'}{r.newRole && <span className="pill tone-yellow" style={{ marginLeft: 8 }}>New role</span>}</td>
-                    <td className={r.email && company.email_pattern && !text.includes(r.email) ? 'faint' : 'muted'}>{r.email || '—'}</td>
+                    <td className={r.newRole ? '' : 'muted'}>{r.role || '-'}{r.newRole && <span className="pill tone-yellow" style={{ marginLeft: 8 }}>New role</span>}</td>
+                    <td className={r.email && company.email_pattern && !text.includes(r.email) ? 'faint' : 'muted'}>{r.email || '-'}</td>
                     <td>{r.dup && <span className="warn"><AlertTriangle {...iconProps} />{r.dup}</span>}</td>
                   </tr>
                 ))}
