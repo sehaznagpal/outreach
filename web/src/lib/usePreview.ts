@@ -10,11 +10,22 @@ export function usePreview(payload: Record<string, unknown> | null): { preview: 
   const key = payload ? JSON.stringify(payload) : '';
   useEffect(() => {
     const n = ++seq.current;
-    if (!key) { setPreview(null); setError(''); return; }
+    if (!key) {
+      setPreview(null);
+      setError('');
+      return;
+    }
     const t = setTimeout(() => {
       call<Rendered>('renderPreview', JSON.parse(key))
-        .then((r) => { if (n === seq.current) { setPreview(r); setError(''); } })
-        .catch((e) => { if (n === seq.current) setError(e.message); });
+        .then((r) => {
+          if (n === seq.current) {
+            setPreview(r);
+            setError('');
+          }
+        })
+        .catch((e) => {
+          if (n === seq.current) setError(e.message);
+        });
     }, 600);
     return () => clearTimeout(t);
   }, [key]);

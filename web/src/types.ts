@@ -1,5 +1,6 @@
 export type CompanyStatus = 'active' | 'paused' | 'done' | 'replied';
-export type ContactStatus = 'draft' | 'ready' | 'scheduled' | 'sent' | 'followed_up' | 'replied' | 'bounced' | 'stopped';
+export type ContactStatus =
+  'draft' | 'ready' | 'scheduled' | 'sent' | 'followed_up' | 'replied' | 'bounced' | 'stopped';
 export type BatchStatus = 'planned' | 'sending' | 'sent' | 'cancelled' | 'partial';
 
 export interface Company {
@@ -208,7 +209,14 @@ export interface Rendered {
 }
 
 /** Why a contact's next email would not render cleanly. */
-export interface Problem { contact_id: string; company_id: string; messages: string[] }
+export interface Problem {
+  contact_id: string;
+  company_id: string;
+  messages: string[];
+}
 
 export const csv = (s: string | undefined | null): string[] =>
-  String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+  String(s || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);

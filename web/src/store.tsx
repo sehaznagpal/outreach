@@ -3,7 +3,14 @@ import { ApiError, call, isConfigured } from './api';
 import type { Data, Delta, Problem, Table } from './types';
 
 const KEYS: Record<Table, keyof Data> = {
-  Companies: 'companies', Contacts: 'contacts', Lines: 'lines', Copies: 'copies', Batches: 'batches', SendLog: 'sendlog', Links: 'links', Signatures: 'signatures',
+  Companies: 'companies',
+  Contacts: 'contacts',
+  Lines: 'lines',
+  Copies: 'copies',
+  Batches: 'batches',
+  SendLog: 'sendlog',
+  Links: 'links',
+  Signatures: 'signatures',
 };
 
 export const applyDelta = (d: Data, delta?: Delta): Data => {
@@ -14,7 +21,8 @@ export const applyDelta = (d: Data, delta?: Delta): Data => {
     const list: any[] = [...next[key]];
     (delta.upsert![t] || []).forEach((row) => {
       const i = list.findIndex((r) => r.id === row.id);
-      if (i >= 0) list[i] = row; else list.push(row);
+      if (i >= 0) list[i] = row;
+      else list.push(row);
     });
     next[key] = list;
   });
@@ -28,13 +36,35 @@ export const applyDelta = (d: Data, delta?: Delta): Data => {
 
 const CACHE_KEY = 'outreach.cache.v1';
 /** Older backends may not send newer tables yet; never let a missing one crash a page. */
-const norm = (d: Data): Data => ({ ...d, links: d.links || [], signatures: d.signatures || [], importlog: d.importlog || [], events: d.events || [], copies: d.copies || [] });
+const norm = (d: Data): Data => ({
+  ...d,
+  links: d.links || [],
+  signatures: d.signatures || [],
+  importlog: d.importlog || [],
+  events: d.events || [],
+  copies: d.copies || [],
+});
 const readCache = (): Data | null => {
-  try { const s = localStorage.getItem(CACHE_KEY); return s ? norm(JSON.parse(s)) : null; } catch { return null; }
+  try {
+    const s = localStorage.getItem(CACHE_KEY);
+    return s ? norm(JSON.parse(s)) : null;
+  } catch {
+    return null;
+  }
 };
-const writeCache = (d: Data) => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); } catch { /* ignore */ } };
+const writeCache = (d: Data) => {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(d));
+  } catch {
+    /* ignore */
+  }
+};
 
-export interface Toast { id: number; kind: 'ok' | 'error'; text: string }
+export interface Toast {
+  id: number;
+  kind: 'ok' | 'error';
+  text: string;
+}
 type Status = 'loading' | 'ready' | 'error' | 'unconfigured';
 
 interface Store {
@@ -48,7 +78,11 @@ interface Store {
   toasts: Toast[];
   reload: (quiet?: boolean) => Promise<void>;
   /** Apply an optimistic change locally, call the server, then reconcile with the delta it returns. */
-  mutate: <T = any>(action: string, payload: Record<string, unknown>, optimistic?: (d: Data) => Data) => Promise<T | undefined>;
+  mutate: <T = any>(
+    action: string,
+    payload: Record<string, unknown>,
+    optimistic?: (d: Data) => Data,
+  ) => Promise<T | undefined>;
   patch: (fn: (d: Data) => Data) => void;
   toast: (kind: Toast['kind'], text: string) => void;
 }
@@ -73,24 +107,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3500);
   }, []);
 
-  const reload = useCallback(async (quiet = false) => {
-    if (!isConfigured()) { setStatus('unconfigured'); return; }
-    if (!quiet) setStatus('loading');
-    try {
-      const d = norm(await call<Data>('bootstrap'));
-      setData(d);
-      setStatus('ready');
-      setError('');
-    } catch (e) {
-      const err = e as ApiError;
-      if (quiet) { toast('error', err.message); return; }
-      setError(err.message);
-      if (err.unauthorized) { try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ } }
-      setStatus(err.unauthorized ? 'unconfigured' : 'error');
-    }
-  }, [toast]);
+  const reload = useCallback(
+    async (quiet = false) => {
+      if (!isConfigured()) {
+        setStatus('unconfigured');
+        return;
+      }
+      if (!quiet) setStatus('loading');
+      try {
+        const d = norm(await call<Data>('bootstrap'));
+        setData(d);
+        setStatus('ready');
+        setError('');
+      } catch (e) {
+        const err = e as ApiError;
+        if (quiet) {
+          toast('error', err.message);
+          return;
+        }
+        setError(err.message);
+        if (err.unauthorized) {
+          try {
+            localStorage.removeItem(CACHE_KEY);
+          } catch {
+            /* ignore */
+          }
+        }
+        setStatus(err.unauthorized ? 'unconfigured' : 'error');
+      }
+    },
+    [toast],
+  );
 
-  useEffect(() => { void reload(!!initial); }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void reload(!!initial);
+  }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!data) return;
     const t = setTimeout(() => writeCache(data), 1000);
@@ -101,39 +152,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded || status !== 'ready') return;
     const t = setTimeout(() => {
-      call<{ problems: Problem[] }>('checkEmails').then((r) => setProblems(r.problems || [])).catch(() => { /* older backend or offline */ });
+      call<{ problems: Problem[] }>('checkEmails')
+        .then((r) => setProblems(r.problems || []))
+        .catch(() => {
+          /* older backend or offline */
+        });
     }, 800);
     return () => clearTimeout(t);
   }, [loaded, status, savedAt]);
 
   const patch = useCallback((fn: (d: Data) => Data) => setData((d) => (d ? fn(d) : d)), []);
 
-  const mutate: Store['mutate'] = useCallback(async (action, payload, optimistic) => {
-    if (optimistic) setData((d) => (d ? optimistic(d) : d));
-    setPending((n) => n + 1);
-    try {
-      const res = await call<any>(action, payload);
-      setData((d) => {
-        if (!d) return d;
-        let next = applyDelta(d, res?.delta);
-        if (res?.settings) next = { ...next, settings: res.settings };
-        if (res?.roles) next = { ...next, roles: res.roles };
-        return next;
-      });
-      setSavedAt(Date.now());
-      return res;
-    } catch (e) {
-      toast('error', (e as Error).message);
-      if (optimistic) void reload(true);
-      return undefined;
-    } finally {
-      setPending((n) => n - 1);
-    }
-  }, [reload, toast]);
+  const mutate: Store['mutate'] = useCallback(
+    async (action, payload, optimistic) => {
+      if (optimistic) setData((d) => (d ? optimistic(d) : d));
+      setPending((n) => n + 1);
+      try {
+        const res = await call<any>(action, payload);
+        setData((d) => {
+          if (!d) return d;
+          let next = applyDelta(d, res?.delta);
+          if (res?.settings) next = { ...next, settings: res.settings };
+          if (res?.roles) next = { ...next, roles: res.roles };
+          return next;
+        });
+        setSavedAt(Date.now());
+        return res;
+      } catch (e) {
+        toast('error', (e as Error).message);
+        if (optimistic) void reload(true);
+        return undefined;
+      } finally {
+        setPending((n) => n - 1);
+      }
+    },
+    [reload, toast],
+  );
 
-  const value = useMemo<Store>(() => ({
-    data, status, error, saving: pending > 0, savedAt, problems, toasts, reload, mutate, patch, toast,
-  }), [data, status, error, pending, savedAt, problems, toasts, reload, mutate, patch, toast]);
+  const value = useMemo<Store>(
+    () => ({
+      data,
+      status,
+      error,
+      saving: pending > 0,
+      savedAt,
+      problems,
+      toasts,
+      reload,
+      mutate,
+      patch,
+      toast,
+    }),
+    [data, status, error, pending, savedAt, problems, toasts, reload, mutate, patch, toast],
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
