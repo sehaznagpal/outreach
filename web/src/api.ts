@@ -5,8 +5,20 @@ const TOKEN_KEY = 'outreach.token';
 const URL_KEY = 'outreach.apiUrl';
 
 const safe = {
-  get: (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k) || '';
+    } catch {
+      return '';
+    }
+  },
+  set: (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* ignore */
+    }
+  },
 };
 
 export const getToken = () => safe.get(TOKEN_KEY);

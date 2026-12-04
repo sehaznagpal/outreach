@@ -1,4 +1,4 @@
-# Outreach — build spec
+# Outreach: build spec
 
 A personal cold-email outreach tool. A dark, premium web app on the front, Google Apps Script + Gmail + one Google Sheet behind it. Built and maintained through Claude Code.
 
@@ -11,7 +11,7 @@ A personal cold-email outreach tool. A dark, premium web app on the front, Googl
 ```
 ┌──────────────────────────┐        POST (JSON as text/plain)       ┌───────────────────────────┐
 │  web/  (Vite + React)    │  ───────────────────────────────────▶  │  apps-script/  (clasp)    │
-│  deployed on Vercel      │  ◀───────────────────────────────────  │  Web App: doPost(e)       │
+│  hosted on Netlify       │  ◀───────────────────────────────────  │  Web App: doPost(e)       │
 │  all UI, no secrets      │              JSON response             │  Gmail send, triggers     │
 └──────────────────────────┘                                        │  reads/writes the Sheet   │
                                                                     └─────────────┬─────────────┘
@@ -21,7 +21,7 @@ A personal cold-email outreach tool. A dark, premium web app on the front, Googl
                                                                     └───────────────────────────┘
 ```
 
-- **Front end:** Vite + React + TypeScript, plain CSS modules or Tailwind with the tokens in §7 (pick one, be consistent). Lives in `web/`, deployed to Vercel.
+- **Front end:** Vite + React + TypeScript, plain CSS modules or Tailwind with the tokens in §7 (pick one, be consistent). Lives in `web/`, deployed to Netlify. Two Netlify Functions record opens and clicks.
 - **Back end:** Apps Script, written locally in `apps-script/` and pushed with `clasp`. Deployed as a Web App: *Execute as: Me*, *Who has access: Anyone*.
 - **Database:** one Google Sheet. The Sheet is the source of truth; it should stay human-readable but the user never needs to edit it by hand.
 - **Auth:** a long random `API_TOKEN` stored in Apps Script Script Properties. The front end never ships it in the bundle: the user pastes it once into Settings, it's kept in `localStorage`, and every request includes it. `doPost` rejects any request without the right token.
@@ -59,7 +59,7 @@ outreach/
 3. Create the Google Sheet; put its ID in Script Properties as `SHEET_ID`. Add a random `API_TOKEN`.
 4. `clasp create --type standalone --rootDir apps-script`, `clasp push`, deploy as Web App, copy the URL into `web/.env`.
 5. Run `setup()` once from the Apps Script editor: creates the Sheet tabs with headers and installs the time trigger.
-6. Deploy `web/` to Vercel.
+6. Deploy `web/` to Netlify (steps in `docs/SETUP.md`).
 
 Re-deploys: after `clasp push`, update the **existing** deployment (`clasp deploy -i <deploymentId>`) so the URL never changes.
 
@@ -235,7 +235,7 @@ One reply from anyone stops all outreach to that company: every first email and 
 
 ### 5.5 Rendering
 - Replace variables; if a required variable is empty, refuse to schedule (caught earlier on the company page) rather than sending a broken email.
-- Body structure: copy body → (optional image as `<img>` with max-width 480px, hosted on Vercel `web/public/email/`) → (optional signature HTML).
+- Body structure: copy body → (optional image as `<img>` with max-width 480px, hosted from `web/public/email/`) → (optional signature HTML).
 - Always produce a plain-text fallback.
 - Email HTML stays simple: system font stack, no background colours. The app's dark design does not apply to emails.
 
@@ -243,7 +243,7 @@ One reply from anyone stops all outreach to that company: every first email and 
 Consumer Gmail via Apps Script allows about 100 recipients/day; the cap of 10–15 is far below that. Triggers run at roughly the time scheduled (within ~10 minutes); the UI should say "around 10:30".
 
 ### 5.7 Import from Scout
-Reads the Scout Google Sheet (ID in `Import.gs`). A row is imported when `status` = approved, `history` does not contain "applied" (case-insensitive), `website` is not empty, and its cleaned domain (no http, www or trailing slash) is not already in Companies. Oldest `added_on` first, up to `import_per_day` per run.
+Reads the Scout Google Sheet (ID in the `SCOUT_SHEET_ID` Script Property). A row is imported when `status` = approved, `history` does not contain "applied" (case-insensitive), `website` is not empty, and its cleaned domain (no http, www or trailing slash) is not already in Companies. Oldest `added_on` first, up to `import_per_day` per run.
 - **What it creates:** a company page (`source = scout`) with name, industry (from sector), domain, website, and notes holding city, sector, why_fit and the careers link, plus up to four starter lines. Lines come from templates matched to the industry, one built from the homepage meta description, and general fallbacks. No people and no emails: those are added by hand. No paid services or API keys.
 - **Running:** a daily trigger around 8am plus **Import now** in Settings. Each run writes an ImportLog row: imported, skipped (and why), lines added, errors.
 

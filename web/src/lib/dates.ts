@@ -6,11 +6,19 @@ const DAY = 86400000;
 
 const parts = (d: Date) => {
   const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(d);
   const o: Record<string, string> = {};
-  f.forEach((p) => { o[p.type] = p.value; });
+  f.forEach((p) => {
+    o[p.type] = p.value;
+  });
   return o;
 };
 
@@ -30,8 +38,7 @@ export const addDays = (d: string, n: number): string => {
   return `${p.year}-${p.month}-${p.day}`;
 };
 
-export const diffDays = (a: string, b: string): number =>
-  Math.round((atDate(b).getTime() - atDate(a).getTime()) / DAY);
+export const diffDays = (a: string, b: string): number => Math.round((atDate(b).getTime() - atDate(a).getTime()) / DAY);
 
 /** 0 = Monday … 6 = Sunday */
 export const weekdayIdx = (d: string): number => (atDate(d).getUTCDay() + 6) % 7;
@@ -43,8 +50,6 @@ export const fmtDay = (d: string, opts?: Intl.DateTimeFormatOptions): string =>
 
 export const fmtShort = (d: string): string =>
   atDate(d).toLocaleDateString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' });
-
-export const fmtWhen = (iso: string): string => `${fmtDay(dateOf(iso))} · ${timeOf(iso)}`;
 
 export const fmtMonth = (ym: string): string =>
   atDate(ym + '-01').toLocaleDateString('en-IN', { timeZone: TZ, month: 'long', year: 'numeric' });

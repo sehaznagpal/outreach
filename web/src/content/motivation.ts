@@ -1,5 +1,8 @@
 // Edit this list freely. One pair is shown per day, rotating by date.
-export interface Motivation { headline: string; line: string }
+export interface Motivation {
+  headline: string;
+  line: string;
+}
 
 export const MOTIVATION: Motivation[] = [
   { headline: "You've got this.", line: "Ten emails. That's all today asks for." },

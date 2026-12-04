@@ -17,19 +17,35 @@ export function trackBySend(d: Data): Record<string, SendTrack> {
   const m: Record<string, SendTrack> = {};
   (d.events || []).forEach((e) => {
     const t = m[e.send_id] || (m[e.send_id] = { opens: 0, allOpens: 0, clicks: 0, clickKeys: [], lastAt: '' });
-    if (e.type === 'open') { t.allOpens++; if (!e.likely_auto) { t.opens++; if (e.at > t.lastAt) t.lastAt = e.at; } }
-    else { t.clicks++; if (e.link_key && !t.clickKeys.includes(e.link_key)) t.clickKeys.push(e.link_key); if (e.at > t.lastAt) t.lastAt = e.at; }
+    if (e.type === 'open') {
+      t.allOpens++;
+      if (!e.likely_auto) {
+        t.opens++;
+        if (e.at > t.lastAt) t.lastAt = e.at;
+      }
+    } else {
+      t.clicks++;
+      if (e.link_key && !t.clickKeys.includes(e.link_key)) t.clickKeys.push(e.link_key);
+      if (e.at > t.lastAt) t.lastAt = e.at;
+    }
   });
   return m;
 }
 
 const repliedContact = (d: Data, id: string) => !!d.contacts.find((c) => c.id === id)?.replied_at;
 
-export interface Rates { sent: number; opened: number; clicked: number; replied: number }
+export interface Rates {
+  sent: number;
+  opened: number;
+  clicked: number;
+  replied: number;
+}
 
 /** Unique-per-send counts for a set of sends. */
 export function ratesFor(d: Data, sends: SendLogRow[], tr: Record<string, SendTrack>): Rates {
-  let opened = 0, clicked = 0, replied = 0;
+  let opened = 0,
+    clicked = 0,
+    replied = 0;
   sends.forEach((s) => {
     const t = tr[s.id];
     if (t && t.opens > 0) opened++;

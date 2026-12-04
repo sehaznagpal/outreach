@@ -1,5 +1,5 @@
 /**
- * Inbox.gs — reply + bounce detection. One reply from anyone at a company stops the whole company.
+ * Inbox.gs: reply + bounce detection. One reply from anyone at a company stops the whole company.
  * Reply detection always runs before sending, inside the same lock as sending and UI writes.
  */
 

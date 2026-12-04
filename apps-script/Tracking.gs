@@ -1,5 +1,5 @@
 /**
- * Tracking.gs — open and click events posted by the Netlify functions (/o/:id.gif, /r/:id/:key).
+ * Tracking.gs: open and click events posted by the Netlify functions (/o/:id.gif, /r/:id/:key).
  * Opens are approximate: anything within 2 minutes of sending, or from a known scanner, is marked likely_auto.
  */
 

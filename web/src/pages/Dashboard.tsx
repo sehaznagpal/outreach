@@ -11,16 +11,25 @@ import { CountUp, Empty, iconProps, Ring } from '../components/ui';
 export function Dashboard() {
   const d = useData();
   const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
   const { problems } = useStore();
   const s = useMemo(() => computeStats(d, problems), [d, problems]);
   const m = motivationFor(s.today);
   const co = (id: string) => d.companies.find((c) => c.id === id);
-  const contactName = (id: string) => d.contacts.find((c) => c.id === id)?.first_name || d.contacts.find((c) => c.id === id)?.name || '';
+  const contactName = (id: string) =>
+    d.contacts.find((c) => c.id === id)?.first_name || d.contacts.find((c) => c.id === id)?.name || '';
 
-  const heroLine = s.todayBatches.length
-    ? <>{s.todayBatches.length} {s.todayBatches.length === 1 ? 'batch goes' : 'batches go'} out <em>today</em> · {s.todayEmails} {s.todayEmails === 1 ? 'email' : 'emails'} · next at {timeOf(s.todayBatches[0].scheduled_at)}</>
-    : <>Nothing scheduled. Pick a company and queue a batch.</>;
+  const heroLine = s.todayBatches.length ? (
+    <>
+      {s.todayBatches.length} {s.todayBatches.length === 1 ? 'batch goes' : 'batches go'} out <em>today</em> ·{' '}
+      {s.todayEmails} {s.todayEmails === 1 ? 'email' : 'emails'} · next at {timeOf(s.todayBatches[0].scheduled_at)}
+    </>
+  ) : (
+    <>Nothing scheduled. Pick a company and queue a batch.</>
+  );
 
   // heatmap: 12 weeks, Monday-first columns
   const start = addDays(s.weekStart, -11 * 7);
@@ -40,16 +49,30 @@ export function Dashboard() {
           <p className="hero-status">{heroLine}</p>
         </section>
 
-        <Link to="/logs" className="card grad warm next-batch span-4" style={{ display: 'flex', flexDirection: 'column' }} aria-label="Next batch">
+        <Link
+          to="/logs"
+          className="card grad warm next-batch span-4"
+          style={{ display: 'flex', flexDirection: 'column' }}
+          aria-label="Next batch"
+        >
           <h2>Next batch</h2>
           {nb && nbCompany ? (
             <>
-              <div className="when">{fmtDay(nb.scheduled_at.slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' })}, {timeOf(nb.scheduled_at)}</div>
+              <div className="when">
+                {fmtDay(nb.scheduled_at.slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' })},{' '}
+                {timeOf(nb.scheduled_at)}
+              </div>
               <p style={{ fontFamily: 'var(--font-serif)', fontSize: 22, marginTop: 10 }}>{nbCompany.name}</p>
-              <p className="muted small" style={{ marginTop: 4 }}>{countdown(nb.scheduled_at)}</p>
-              <p className="small" style={{ marginTop: 'auto', paddingTop: 16 }}>{csv(nb.contact_ids).map(contactName).filter(Boolean).join(', ')}</p>
+              <p className="muted small" style={{ marginTop: 4 }}>
+                {countdown(nb.scheduled_at)}
+              </p>
+              <p className="small" style={{ marginTop: 'auto', paddingTop: 16 }}>
+                {csv(nb.contact_ids).map(contactName).filter(Boolean).join(', ')}
+              </p>
             </>
-          ) : <p style={{ fontFamily: 'var(--font-serif)', fontSize: 22 }}>No batch queued.</p>}
+          ) : (
+            <p style={{ fontFamily: 'var(--font-serif)', fontSize: 22 }}>No batch queued.</p>
+          )}
         </Link>
 
         {[
@@ -60,7 +83,9 @@ export function Dashboard() {
         ].map((k) => (
           <section key={k.label} className="card kpi span-3">
             <h2>{k.label}</h2>
-            <div className="num"><CountUp to={k.n} /></div>
+            <div className="num">
+              <CountUp to={k.n} />
+            </div>
             <div className="sub">{k.sub}</div>
           </section>
         ))}
@@ -70,12 +95,17 @@ export function Dashboard() {
           <div className="ring-wrap">
             <Ring value={s.companiesThisWeek} max={d.settings.weekly_goal_companies} />
             <div>
-              <div className="ring-num">{s.companiesThisWeek} <span className="faint">of {d.settings.weekly_goal_companies}</span></div>
+              <div className="ring-num">
+                {s.companiesThisWeek} <span className="faint">of {d.settings.weekly_goal_companies}</span>
+              </div>
               <div className="small muted">companies added this week</div>
             </div>
           </div>
           <div className="small" style={{ marginTop: 22, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
-            <span className="serif" style={{ fontSize: 22 }}>{s.streak}</span> <span className="muted">{s.streak === 1 ? 'weekday' : 'weekdays'} in a row with an email sent</span>
+            <span className="serif" style={{ fontSize: 22 }}>
+              {s.streak}
+            </span>{' '}
+            <span className="muted">{s.streak === 1 ? 'weekday' : 'weekdays'} in a row with an email sent</span>
           </div>
         </section>
 
@@ -96,9 +126,16 @@ export function Dashboard() {
             })}
           </div>
           <div className="legend">
-            <span><span className="dot yellow" /> First emails</span>
-            <span><span className="dot sky" /> Follow-ups lead</span>
-            <span><span className="dot" style={{ background: 'transparent', border: '1px solid var(--line-strong)' }} /> Weekday with nothing sent</span>
+            <span>
+              <span className="dot yellow" /> First emails
+            </span>
+            <span>
+              <span className="dot sky" /> Follow-ups lead
+            </span>
+            <span>
+              <span className="dot" style={{ background: 'transparent', border: '1px solid var(--line-strong)' }} />{' '}
+              Weekday with nothing sent
+            </span>
           </div>
         </section>
 
@@ -107,9 +144,17 @@ export function Dashboard() {
           <div className="row wrap" style={{ gap: 32, marginTop: 8 }}>
             {s.funnel.map((f, i) => (
               <div key={f.label} title={f.label.includes('approx') ? 'Opens are approximate' : undefined}>
-                <div className="serif" style={{ fontSize: 40, lineHeight: 1 }}>{f.n}</div>
+                <div className="serif" style={{ fontSize: 40, lineHeight: 1 }}>
+                  {f.n}
+                </div>
                 <div className="small muted">{f.label}</div>
-                <div className="xs faint">{i === 0 ? '' : s.funnel[i - 1].n ? `${Math.round((f.n / s.funnel[i - 1].n) * 100)}% of ${s.funnel[i - 1].label.replace(' (approx.)', '').toLowerCase()}` : '0%'}</div>
+                <div className="xs faint">
+                  {i === 0
+                    ? ''
+                    : s.funnel[i - 1].n
+                      ? `${Math.round((f.n / s.funnel[i - 1].n) * 100)}% of ${s.funnel[i - 1].label.replace(' (approx.)', '').toLowerCase()}`
+                      : '0%'}
+                </div>
               </div>
             ))}
           </div>
@@ -117,28 +162,40 @@ export function Dashboard() {
 
         <section className="card span-7" aria-label="Recent replies" style={{ minHeight: 340 }}>
           <h2>Recent replies</h2>
-          {s.recentReplies.length ? s.recentReplies.map(({ company, who, at, days }) => (
-            <Link key={company.id} to={`/companies/${company.id}`} className="reply-item">
-              <div>
-                <div className="reply-name">{company.name}</div>
-                <div className="small muted">Reply from {who || 'someone'}</div>
-              </div>
-              <div className="small muted right nowrap">
-                {days === null ? 'replied' : days === 0 ? 'same day as first email' : `${days} ${days === 1 ? 'day' : 'days'} after first email`}
-                <div className="xs faint">{fmtShort(at.slice(0, 10))}</div>
-              </div>
-            </Link>
-          )) : <Empty text="No replies yet. They will show up here." />}
+          {s.recentReplies.length ? (
+            s.recentReplies.map(({ company, who, at, days }) => (
+              <Link key={company.id} to={`/companies/${company.id}`} className="reply-item">
+                <div>
+                  <div className="reply-name">{company.name}</div>
+                  <div className="small muted">Reply from {who || 'someone'}</div>
+                </div>
+                <div className="small muted right nowrap">
+                  {days === null
+                    ? 'replied'
+                    : days === 0
+                      ? 'same day as first email'
+                      : `${days} ${days === 1 ? 'day' : 'days'} after first email`}
+                  <div className="xs faint">{fmtShort(at.slice(0, 10))}</div>
+                </div>
+              </Link>
+            ))
+          ) : (
+            <Empty text="No replies yet. They will show up here." />
+          )}
         </section>
 
         <section className="card span-5" aria-label="Needs attention">
           <h2>Needs attention</h2>
-          {s.attention.length ? s.attention.map((a) => (
-            <div key={a.id} className="attn-item">
-              <AlertCircle {...iconProps} color="var(--ember)" style={{ flex: 'none', marginTop: 3 }} />
-              <Link to={a.to}>{a.text}</Link>
-            </div>
-          )) : <p className="muted">Nothing needs you right now.</p>}
+          {s.attention.length ? (
+            s.attention.map((a) => (
+              <div key={a.id} className="attn-item">
+                <AlertCircle {...iconProps} color="var(--ember)" style={{ flex: 'none', marginTop: 3 }} />
+                <Link to={a.to}>{a.text}</Link>
+              </div>
+            ))
+          ) : (
+            <p className="muted">Nothing needs you right now.</p>
+          )}
         </section>
       </div>
     </>
