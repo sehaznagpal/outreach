@@ -203,7 +203,7 @@ function dayLoad_(dateStr) {
  * planBatches: create batches for ready-but-unscheduled contacts of the chosen companies.
  * spacing: 'daily' (every send day) | 'every2' (every 2nd send day).
  */
-function planBatches_(companyIds, start, time, spacing, dryRun) {
+function planBatches_(companyIds, start, time, spacing, dryRun, asap) {
   var S = settings_();
   var now = nowIso_();
   var step = spacing === 'every2' ? 2 : 1;
@@ -219,7 +219,7 @@ function planBatches_(companyIds, start, time, spacing, dryRun) {
     if (!ready.length) return;
     var size = company.batch_size || 4;
     var taken = companyFirstBatchDates_(cid);
-    var d = nextSendDay_(start, S, true);
+    var d = asap ? start : nextSendDay_(start, S, true);
     while (atTime_(d, time) <= now) d = nextSendDay_(d, S, false);
     for (var i = 0; i < ready.length; i += size) {
       while (taken[d]) d = advance(d);

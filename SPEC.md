@@ -172,6 +172,7 @@ Read-only overview of every batch, grouped by day: **Today, Tomorrow, This week,
 - Each batch card: company, type (first / follow-up), scheduled date + time, the contacts in it (name · role · copy name), status.
 - Editable here: **date and time** (inline picker), **Cancel batch**, **remove a person** from the batch (returns them to Ready). Nothing else.
 - **Plan batches** button: opens a panel listing every company with ready-but-unscheduled contacts. User picks companies, a start date, time, and spacing (every weekday / every 2 days), and the app creates as many batches as needed in one go. Shows a preview of the resulting schedule and any day that would exceed the daily cap before confirming.
+- **Send in** shortcut beside the time (batch cards and Plan batches): 10 (default), 15 or 20 minutes from now. In Plan batches the first batch then goes on today even if it is not a usual send day.
 - Cancelled and partial batches show their reason (for example "Company replied. Sent: A. Skipped: B.").
 - Cap warning: a day whose total (first + follow-ups) exceeds `daily_cap` gets a visible warning; the app never silently moves sends.
 - Global **Pause all sending** switch at the top (mirrors Settings).

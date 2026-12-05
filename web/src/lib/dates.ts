@@ -27,6 +27,12 @@ export const nowIso = (): string => {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}+05:30`;
 };
 
+/** The IST time `minutes` from now, rounded up to the next whole minute, as 'yyyy-MM-ddTHH:mm'. */
+export const inMinutes = (minutes: number): string => {
+  const p = parts(new Date(Math.ceil((Date.now() + minutes * 60000) / 60000) * 60000));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+
 export const todayStr = (): string => nowIso().slice(0, 10);
 export const dateOf = (iso: string): string => String(iso || '').slice(0, 10);
 export const timeOf = (iso: string): string => String(iso || '').slice(11, 16);

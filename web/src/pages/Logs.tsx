@@ -6,6 +6,7 @@ import { useData, useStore } from '../store';
 import { addDays, dateOf, fmtDay, nowIso, startOfWeek, timeOf, todayStr, toLocalInput } from '../lib/dates';
 import { trackBySend } from '../lib/tracking';
 import { csv, type Batch, type Data } from '../types';
+import { SendSoon } from '../components/SendSoon';
 import { BatchStatusPill, Empty, iconProps, Modal, Switch } from '../components/ui';
 
 type Group = 'Today' | 'Tomorrow' | 'This week' | 'Later' | 'Sent';
@@ -236,6 +237,7 @@ function BatchCard({ batch: b, d, total }: { batch: Batch; d: Data; total: numbe
                 if (e.target.value !== toLocalInput(b.scheduled_at)) resched(e.target.value);
               }}
             />
+            <SendSoon onPick={resched} />
             <button className="btn sm danger" onClick={cancel}>
               Cancel batch
             </button>
@@ -268,6 +270,8 @@ function PlanModal({ onClose }: { onClose: () => void }) {
   const [start, setStart] = useState(todayStr());
   const [time, setTime] = useState(d.settings.default_send_time);
   const [spacing, setSpacing] = useState<'daily' | 'every2'>('daily');
+  // set by "Send in": the first batch goes on the start date even if it is not a usual send day
+  const [asap, setAsap] = useState(false);
   const [preview, setPreview] = useState<PlanRes | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -278,7 +282,7 @@ function PlanModal({ onClose }: { onClose: () => void }) {
     }
     let live = true;
     const t = setTimeout(() => {
-      call<PlanRes>('planBatches', { company_ids: picked, start, time, spacing, dry_run: true })
+      call<PlanRes>('planBatches', { company_ids: picked, start, time, spacing, asap, dry_run: true })
         .then((r) => {
           if (live) setPreview(r);
         })
@@ -288,11 +292,11 @@ function PlanModal({ onClose }: { onClose: () => void }) {
       live = false;
       clearTimeout(t);
     };
-  }, [picked, start, time, spacing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picked, start, time, spacing, asap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirm = async () => {
     setBusy(true);
-    const res = await mutate('planBatches', { company_ids: picked, start, time, spacing, dry_run: false });
+    const res = await mutate('planBatches', { company_ids: picked, start, time, spacing, asap, dry_run: false });
     setBusy(false);
     if (res) onClose();
   };
@@ -334,7 +338,10 @@ function PlanModal({ onClose }: { onClose: () => void }) {
                   type="date"
                   style={{ colorScheme: 'dark' }}
                   value={start}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    setStart(e.target.value);
+                    setAsap(false);
+                  }}
                 />
               </div>
               <div className="field">
@@ -345,10 +352,20 @@ function PlanModal({ onClose }: { onClose: () => void }) {
                   type="time"
                   style={{ colorScheme: 'dark' }}
                   value={time}
-                  onChange={(e) => setTime(e.target.value)}
+                  onChange={(e) => {
+                    setTime(e.target.value);
+                    setAsap(false);
+                  }}
                 />
               </div>
             </div>
+            <SendSoon
+              onPick={(at) => {
+                setStart(at.slice(0, 10));
+                setTime(at.slice(11, 16));
+                setAsap(true);
+              }}
+            />
             <div className="field">
               <label htmlFor="pl-sp">Spacing</label>
               <select

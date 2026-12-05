@@ -461,7 +461,7 @@ var ACTIONS = {
   rescheduleBatch: { fn: function (p) { return rescheduleBatch_(p.id, p.scheduled_at); }, write: true },
   cancelBatch: { fn: function (p) { return cancelBatch_(p.id); }, write: true },
   removeFromBatch: { fn: function (p) { return removeFromBatch_(p.batch_id, p.contact_id); }, write: true },
-  planBatches: { fn: function (p) { return planBatches_(p.company_ids || [], p.start, p.time, p.spacing, !!p.dry_run); }, write: true },
+  planBatches: { fn: function (p) { return planBatches_(p.company_ids || [], p.start, p.time, p.spacing, !!p.dry_run, !!p.asap); }, write: true },
   getCalendar: { fn: getCalendar_ },
   getSettings: { fn: function () { return { settings: settings_(), sheet_url: sheetUrl_() }; } },
   listLinks: { fn: function () { return { links: rows_('Links') }; } },
