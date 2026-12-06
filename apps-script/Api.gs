@@ -194,7 +194,7 @@ function checkEmails_() {
 
 // ---------- write actions ----------
 
-var COMPANY_FIELDS = ['name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'tier', 'city', 'employee_count'];
+var COMPANY_FIELDS = ['name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'tier', 'city', 'employee_count', 'send_on'];
 
 function saveCompany_(p) {
   var c = p.company || {};
@@ -214,7 +214,7 @@ function saveCompany_(p) {
       name: patch.name, industry: patch.industry || '', domain: patch.domain || '', website: patch.website || '',
       opening_title: '', opening_url: '', pitch_page_url: '', email_pattern: '', notes: '',
       copy_ids: '', followup_copy_ids: '', batch_size: 4, followup_after_days: null, max_followups: null,
-      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: '', tier: '', city: '', employee_count: ''
+      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: '', tier: '', city: '', employee_count: '', send_on: ''
     });
     row = update_('Companies', row.id, patch);
   }
@@ -501,9 +501,10 @@ function setup() {
   });
   ScriptApp.newTrigger('runDailyImport').timeBased().atHour(8).everyDays(1).create();
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'runAutopilot' || t.getHandlerFunction() === 'sendHealthEmail') ScriptApp.deleteTrigger(t);
+    if (['runAutopilot', 'runAutopilotMorning', 'sendHealthEmail'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('runAutopilot').timeBased().atHour(8).nearMinute(40).everyDays(1).create();
-  ScriptApp.newTrigger('sendHealthEmail').timeBased().atHour(19).everyDays(1).create();
-  console.log('Setup complete. Triggers installed (send every 10 minutes, import 08:00, autopilot ~08:40, health email ~19:00). Existing data was kept.');
+  ScriptApp.newTrigger('runAutopilot').timeBased().atHour(18).nearMinute(50).everyDays(1).create();
+  ScriptApp.newTrigger('runAutopilotMorning').timeBased().atHour(8).nearMinute(40).everyDays(1).create();
+  ScriptApp.newTrigger('sendHealthEmail').timeBased().atHour(19).nearMinute(5).everyDays(1).create();
+  console.log('Setup complete. Triggers installed (send every 10 minutes, import 08:00, autopilot ~18:50 and 08:40, health email ~19:05). Existing data was kept.');
 }

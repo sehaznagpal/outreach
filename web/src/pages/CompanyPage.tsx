@@ -5,6 +5,7 @@ import { call } from '../api';
 import { uid, useData, useStore } from '../store';
 import { csv, type Copy, type Company, type CompanyStatus, type Data, type Rendered } from '../types';
 import { Combo, CompanyStatusPill, Empty, iconProps, SavedHint, Seg, useDebounced } from '../components/ui';
+import { SendOn } from '../components/SendOn';
 import { CustomCopy } from '../components/CustomCopy';
 import { LinksEditor } from '../components/LinksEditor';
 import { PeopleTable } from '../components/PeopleTable';
@@ -166,6 +167,12 @@ export function CompanyPage() {
           )}
         </div>
       </div>
+
+      {company.status !== 'replied' && (
+        <div style={{ marginBottom: 20 }}>
+          <SendOn value={company.send_on || ''} onSave={(send_on) => saveCompany({ send_on })} />
+        </div>
+      )}
 
       {company.status === 'replied' && (
         <div className="banner stop" role="status">

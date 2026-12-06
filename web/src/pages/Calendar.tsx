@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { call } from '../api';
 import { useData } from '../store';
@@ -19,9 +19,11 @@ import {
 } from '../lib/dates';
 import { csv, type Batch, type SendLogRow } from '../types';
 import { BatchStatusPill, iconProps } from '../components/ui';
+import { PLAN_LABEL, planState } from '../lib/stats';
 
 export function Calendar() {
   const d = useData();
+  const nav = useNavigate();
   const today = todayStr();
   const [month, setMonth] = useState(monthOf(today));
   const [sel, setSel] = useState<string | null>(today);
@@ -65,6 +67,7 @@ export function Calendar() {
     return m;
   }, [logs, batches]);
 
+  const plannedOn = (day: string) => d.companies.filter((c) => c.send_on === day && c.status !== 'replied');
   const first = `${month}-01`;
   const lead = weekdayIdx(first);
   const total = daysInMonth(month);
@@ -78,6 +81,7 @@ export function Calendar() {
   const dayLogs = sel
     ? logs.filter((r) => dateOf(r.sent_at) === sel).sort((a, b) => (a.sent_at < b.sent_at ? -1 : 1))
     : [];
+  const dayPlans = sel ? plannedOn(sel) : [];
   const dayBatches = sel ? batches.filter((b) => dateOf(b.scheduled_at) === sel && b.status === 'planned') : [];
 
   return (
@@ -151,6 +155,31 @@ export function Calendar() {
                       )}
                     </span>
                   )}
+                  {day && !out && plannedOn(day).length > 0 && (
+                    <span className="plan-chips">
+                      {plannedOn(day)
+                        .slice(0, 2)
+                        .map((c) => (
+                          <span
+                            key={c.id}
+                            role="link"
+                            tabIndex={0}
+                            className="plan-chip"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              nav(`/companies/${c.id}`);
+                            }}
+                            onKeyDown={(e) => e.key === 'Enter' && nav(`/companies/${c.id}`)}
+                          >
+                            {c.name}
+                            <small>{PLAN_LABEL[planState(d, c)]}</small>
+                          </span>
+                        ))}
+                      {plannedOn(day).length > 2 && (
+                        <span className="small faint">+{plannedOn(day).length - 2} more</span>
+                      )}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -170,7 +199,7 @@ export function Calendar() {
 
         <aside className="card" aria-label="Selected day">
           <h2>{sel ? fmtDay(sel, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Pick a day'}</h2>
-          {sel && !dayLogs.length && !dayBatches.length && (
+          {sel && !dayLogs.length && !dayBatches.length && !dayPlans.length && (
             <div className="empty">
               <p>{sel < today ? 'Nothing was sent on this day.' : 'Nothing scheduled for this day.'}</p>
               <Link className="btn" to="/logs">
@@ -178,8 +207,23 @@ export function Calendar() {
               </Link>
             </div>
           )}
-          {dayBatches.length > 0 && (
+          {dayPlans.length > 0 && (
             <p className="label" style={{ marginBottom: 8 }}>
+              Companies planned
+            </p>
+          )}
+          {dayPlans.map((c) => (
+            <div key={c.id} className="attn-item">
+              <div className="grow">
+                <Link to={`/companies/${c.id}`} className="serif" style={{ fontSize: 20 }}>
+                  {c.name}
+                </Link>
+                <div className="small muted">{PLAN_LABEL[planState(d, c)]}</div>
+              </div>
+            </div>
+          ))}
+          {dayBatches.length > 0 && (
+            <p className="label" style={{ margin: dayPlans.length ? '14px 0 8px' : undefined }}>
               Planned
             </p>
           )}

@@ -7,7 +7,7 @@
 var TZ = 'Asia/Kolkata';
 
 var SCHEMA = {
-  Companies: ['id', 'name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'created_at', 'replied_at', 'replied_by', 'source', 'tier', 'city', 'employee_count'],
+  Companies: ['id', 'name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'created_at', 'replied_at', 'replied_by', 'source', 'tier', 'city', 'employee_count', 'send_on'],
   Contacts: ['id', 'company_id', 'name', 'first_name', 'role', 'email', 'linkedin_url', 'line_override', 'copy_override_id', 'status', 'assigned_line', 'assigned_copy_id', 'batch_id', 'thread_id', 'first_sent_at', 'last_sent_at', 'followups_sent', 'replied_at', 'created_at', 'type', 'followup_override_id', 'email_source'],
   Lines: ['id', 'company_id', 'text'],
   Copies: ['id', 'name', 'kind', 'tags', 'subject', 'body_html', 'uses_vars', 'image_url', 'signature_id', 'auto_link', 'archived', 'updated_at', 'company_id'],
@@ -44,7 +44,8 @@ var DEFAULT_SETTINGS = {
   autopilot_companies_per_day: '2',
   autopilot_max_new_per_day: '8',
   contacts_per_company: '4',
-  health_email: 'true'
+  health_email: 'true',
+  autopilot_fill: 'true'
 };
 
 var CACHE_ = {};
@@ -215,7 +216,8 @@ function settings_() {
     autopilot_companies_per_day: r.autopilot_companies_per_day === '' ? 2 : Math.max(0, Number(r.autopilot_companies_per_day) || 0),
     autopilot_max_new_per_day: r.autopilot_max_new_per_day === '' ? 8 : Math.max(0, Number(r.autopilot_max_new_per_day) || 0),
     contacts_per_company: Math.max(1, Number(r.contacts_per_company) || 4),
-    health_email: String(r.health_email) !== 'false'
+    health_email: String(r.health_email) !== 'false',
+    autopilot_fill: String(r.autopilot_fill) !== 'false'
   };
 }
 
@@ -264,7 +266,7 @@ function fresh_(name, id) {
 
 // ---------- schema + content migration ----------
 
-var SCHEMA_VERSION = '12';
+var SCHEMA_VERSION = '13';
 
 function transformCopy_(o) {
   if (o.include_signature !== undefined) {

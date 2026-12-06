@@ -1475,6 +1475,28 @@ button.pill:hover {
   align-items: center;
   gap: 5px;
 }
+.plan-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.plan-chip {
+  display: block;
+  border: 1px solid var(--yellow);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-chip small {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
 .dot.outline {
   background: transparent;
   border: 1px solid var(--yellow);

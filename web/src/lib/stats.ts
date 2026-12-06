@@ -1,5 +1,16 @@
-import { csv, type Batch, type Contact, type Data, type Problem } from '../types';
-import { addDays, dateOf, diffDays, fmtDay, isWeekday, nowIso, startOfWeek, todayStr } from './dates';
+import { csv, type Batch, type Company, type Contact, type Data, type Problem } from '../types';
+import {
+  addDays,
+  dateOf,
+  diffDays,
+  fmtDay,
+  isWeekday,
+  nextSendDayAfter,
+  nowIso,
+  startOfWeek,
+  timeOf,
+  todayStr,
+} from './dates';
 import { trackBySend } from './tracking';
 
 export interface AttentionItem {
@@ -11,6 +22,25 @@ export interface HeatDay {
   first: number;
   fu: number;
 }
+
+export type PlanState = 'finding' | 'ready' | 'scheduled' | 'sent';
+
+/** Where a company planned with "Send on" stands: finding people, ready, scheduled or sent. */
+export function planState(d: Data, c: Company): PlanState {
+  const people = d.contacts.filter((x) => x.company_id === c.id);
+  if (people.some((x) => x.first_sent_at && dateOf(x.first_sent_at) >= c.send_on)) return 'sent';
+  const hasBatch = d.batches.some((b) => b.company_id === c.id && b.type === 'first' && b.status === 'planned');
+  if (hasBatch || people.some((x) => x.status === 'scheduled')) return 'scheduled';
+  const withEmail = people.filter((x) => x.email && (x.status === 'draft' || x.status === 'ready')).length;
+  return withEmail >= 2 ? 'ready' : 'finding';
+}
+
+export const PLAN_LABEL: Record<PlanState, string> = {
+  finding: 'Finding people',
+  ready: 'Ready',
+  scheduled: 'Scheduled',
+  sent: 'Sent',
+};
 
 export const batchSize = (b: Batch) => csv(b.contact_ids).length;
 
@@ -112,6 +142,18 @@ export function computeStats(d: Data, problems: Problem[] = []) {
       text: `The last import (${fmtDay(dateOf(lastImport.run_at))}) failed: ${lastImport.errors}`,
       to: '/settings',
     });
+  if (timeOf(now) >= '19:30') {
+    const next = nextSendDayAfter(today, d.settings.send_days);
+    d.companies
+      .filter((c) => c.send_on === next && planState(d, c) === 'finding')
+      .forEach((c) =>
+        attention.push({
+          id: 'plan' + c.id,
+          text: `${c.name} is planned for ${fmtDay(next)} but still has fewer than 2 people with emails.`,
+          to: `/companies/${c.id}`,
+        }),
+      );
+  }
   d.sendlog
     .filter(
       (r) =>

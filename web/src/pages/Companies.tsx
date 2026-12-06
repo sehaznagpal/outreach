@@ -1,13 +1,27 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LayoutGrid, Rows3 } from 'lucide-react';
-import { useData } from '../store';
+import { useData, useStore } from '../store';
+import { SendOn } from '../components/SendOn';
 import { CompanyStatusPill, Empty, iconProps } from '../components/ui';
 import { fmtDay, dateOf, nowIso } from '../lib/dates';
 import type { Company, CompanyStatus } from '../types';
 
 export function Companies({ onNew }: { onNew: () => void }) {
   const d = useData();
+  const { mutate } = useStore();
+  const [picked, setPicked] = useState<string[]>([]);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const planPicked = async (send_on: string) => {
+    const ids = picked;
+    setPicked([]);
+    for (const id of ids) {
+      await mutate('saveCompany', { company: { id, send_on } }, (x) => ({
+        ...x,
+        companies: x.companies.map((c) => (c.id === id ? { ...c, send_on } : c)),
+      }));
+    }
+  };
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'all' | CompanyStatus>('all');
   const [industry, setIndustry] = useState('all');
@@ -103,6 +117,16 @@ export function Companies({ onNew }: { onNew: () => void }) {
         </div>
       </div>
 
+      {picked.length > 0 && (
+        <div className="banner" role="status" style={{ marginBottom: 16 }}>
+          <span className="grow">{picked.length} selected</span>
+          <SendOn value="" onSave={(v) => void planPicked(v)} />
+          <button className="btn sm ghost" onClick={() => setPicked([])}>
+            Deselect
+          </button>
+        </div>
+      )}
+
       {!d.companies.length ? (
         <Empty
           text="No companies yet. Add the first one to start building a list."
@@ -118,6 +142,13 @@ export function Companies({ onNew }: { onNew: () => void }) {
             return (
               <Link key={c.id} to={`/companies/${c.id}`} className="card c-card">
                 <div className="row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${c.name}`}
+                    checked={picked.includes(c.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggle(c.id)}
+                  />
                   <CompanyStatusPill status={c.status} />
                   <span className="spacer" />
                   {c.industry && <span className="pill">{c.industry}</span>}
@@ -141,7 +172,9 @@ export function Companies({ onNew }: { onNew: () => void }) {
                     <span>replied</span>
                   </div>
                 </div>
-                <div className="small faint">{i.next ? `Next batch ${i.next}` : 'No batch planned'}</div>
+                <div className="small faint">
+                  {c.send_on ? `Send on ${fmtDay(c.send_on)}` : i.next ? `Next batch ${i.next}` : 'No batch planned'}
+                </div>
               </Link>
             );
           })}
@@ -151,6 +184,7 @@ export function Companies({ onNew }: { onNew: () => void }) {
           <table className="tbl">
             <thead>
               <tr>
+                <th />
                 <th>Company</th>
                 <th>Industry</th>
                 <th>People</th>
@@ -158,6 +192,7 @@ export function Companies({ onNew }: { onNew: () => void }) {
                 <th>Sent</th>
                 <th>Replied</th>
                 <th>Next batch</th>
+                <th>Send on</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -166,6 +201,14 @@ export function Companies({ onNew }: { onNew: () => void }) {
                 const i = info(c);
                 return (
                   <tr key={c.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${c.name}`}
+                        checked={picked.includes(c.id)}
+                        onChange={() => toggle(c.id)}
+                      />
+                    </td>
                     <td>
                       <Link to={`/companies/${c.id}`} className="serif" style={{ fontSize: 18 }}>
                         {c.name}
@@ -177,6 +220,7 @@ export function Companies({ onNew }: { onNew: () => void }) {
                     <td className="tnum">{i.sent}</td>
                     <td className="tnum">{i.replied}</td>
                     <td className="muted">{i.next || '-'}</td>
+                    <td className="muted">{c.send_on ? fmtDay(c.send_on) : '-'}</td>
                     <td>
                       <CompanyStatusPill status={c.status} />
                     </td>

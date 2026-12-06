@@ -1,6 +1,7 @@
 /**
  * Autopilot.gs: picks companies and people, picks copies, and marks them ready through setReady_.
- * Runs daily at about 08:40 when the `autopilot` setting is on and sending is not paused.
+ * Runs in the evening (about 18:50) to plan the next send day, plus a morning safety run (about 08:40) for companies
+ * planned for today whose people arrived late. Only when the `autopilot` setting is on and sending is not paused.
  * Also holds the health email and the one-off backfillThreads().
  */
 
@@ -76,28 +77,36 @@ function eligiblePeople_(company, people) {
   }).sort(function (a, b) { return roleRank_(a) - roleRank_(b); });
 }
 
-/** Ranked companies autopilot could work on right now, each with its eligible people and any open match job. */
-function autopilotCandidates_() {
+/** Ranked companies autopilot could work on, each with its eligible people and any open match job.
+ *  Companies planned with "Send on" = `date` come first (in created order) and skip the city rule. */
+function autopilotCandidates_(date) {
   var jobs = scoutJobs_();
   var all = getAll_('Contacts');
   var list = [];
+  var short = [];
   getAll_('Companies').forEach(function (company) {
     if (company.status !== 'active') return;
     var people = all.filter(function (c) { return c.company_id === company.id; });
     var touched = people.some(function (c) {
       return c.first_sent_at || ['ready', 'scheduled', 'sent', 'followed_up', 'replied', 'bounced'].indexOf(c.status) >= 0;
     });
-    if (touched || companyHasCustomCopy_(company) || !cityOk_(company)) return;
+    var planned = !!date && company.send_on === date;
+    if (touched || companyHasCustomCopy_(company) || (!planned && !cityOk_(company))) return;
     var picks = eligiblePeople_(company, people);
-    if (picks.length < 2) return;
+    if (picks.length < 2) {
+      if (planned) short.push({ company: company.name, id: company.id, have: picks.length });
+      return;
+    }
     var js = jobs[normName_(company.name)] || [];
     list.push({
-      company: company, people: picks, hasJob: js.length > 0,
+      company: company, people: picks, planned: planned, hasJob: js.length > 0,
       match: js.filter(function (j) { return j.verdict === 'match'; })[0] || null
     });
   });
+  list.short = short;
   return list.sort(function (a, b) {
-    if (a.hasJob !== b.hasJob) return a.hasJob ? -1 : 1;
+    if (a.planned !== b.planned) return a.planned ? -1 : 1;
+    if (!a.planned && a.hasJob !== b.hasJob) return a.hasJob ? -1 : 1;
     return a.company.created_at < b.company.created_at ? -1 : (a.company.created_at > b.company.created_at ? 1 : 0);
   });
 }
@@ -123,8 +132,17 @@ function autopilotDate_(S) {
   return d;
 }
 
-/** Daily trigger. Pass force = true from the editor to run again on the same day. */
-function runAutopilot(force) {
+/** Morning safety run: only companies planned for today that were not scheduled the evening before. */
+function runAutopilotMorning() {
+  return runAutopilot(false, 'morning');
+}
+
+/**
+ * Evening trigger: plans the next send day. Pass force = true from the editor to run again on the same day.
+ * mode 'morning' only handles companies planned for the target date and never fills.
+ */
+function runAutopilot(force, mode) {
+  mode = mode === 'morning' ? 'morning' : 'evening';
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) return { skipped: 'busy' };
   try {
@@ -132,14 +150,21 @@ function runAutopilot(force) {
     var S = settings_();
     if (!S.autopilot || S.paused) return { skipped: S.paused ? 'paused' : 'autopilot is off' };
     var today = dateOf_(nowIso_());
-    if (force !== true && rawSettings_().autopilot_last_run === today) return { skipped: 'already ran today' };
+    var guard = 'autopilot_last_run_' + mode;
+    if (force !== true && rawSettings_()[guard] === today) return { skipped: 'already ran today' };
 
     var date = autopilotDate_(S);
     var room = Math.min(S.autopilot_max_new_per_day, S.daily_cap - dayLoad_(date));
-    var result = { date: date, at: atTime_(date, S.default_send_time), companies: [], errors: [] };
+    var result = { date: date, at: atTime_(date, S.default_send_time), mode: mode, companies: [], short: [], errors: [] };
+    var anyPlanned = getAll_('Companies').some(function (c) { return c.status === 'active' && c.send_on === date; });
+    var fills = 0;
 
-    autopilotCandidates_().forEach(function (cand) {
-      if (result.companies.length >= S.autopilot_companies_per_day) return;
+    var cands = autopilotCandidates_(date);
+    result.short = cands.short || [];
+    cands.forEach(function (cand) {
+      if (!cand.planned) {
+        if (mode === 'morning' || anyPlanned || !S.autopilot_fill || fills >= S.autopilot_companies_per_day) return;
+      }
       var take = cand.people.slice(0, Math.min(S.contacts_per_company, room));
       if (take.length < 2) return;
       var company = cand.company;
@@ -147,7 +172,6 @@ function runAutopilot(force) {
       if (!String(company.opening_title || '').trim() && cand.match) {
         company = update_('Companies', company.id, { opening_title: cand.match.title, opening_url: cand.match.url });
       }
-      var copyNames = {};
       take.forEach(function (c) {
         if (csv_(company.copy_ids).length || c.copy_override_id) return;
         var id = autopilotCopyFor_(company, c);
@@ -159,17 +183,18 @@ function runAutopilot(force) {
       var planned = take.map(function (c) { return byId_('Contacts', c.id); }).filter(function (c) { return c.status === 'scheduled'; });
       if (!planned.length) return;
       room -= planned.length;
+      if (!cand.planned) fills++;
       result.companies.push({
-        company: company.name, opening: company.opening_title || '',
+        company: company.name, id: company.id, planned: cand.planned, opening: company.opening_title || '',
         people: planned.map(function (c) {
           var copy = byId_('Copies', c.assigned_copy_id);
           var batch = byId_('Batches', c.batch_id);
-          return { name: c.name, role: c.role, email: c.email, copy: copy ? copy.name : '', at: batch ? batch.scheduled_at : '' };
+          return { name: c.name, role: c.role, email: c.email, source: c.email_source, copy: copy ? copy.name : '', at: batch ? batch.scheduled_at : '' };
         })
       });
     });
 
-    saveSetting_('autopilot_last_run', today);
+    saveSetting_(guard, today);
     saveSetting_('autopilot_last', JSON.stringify(result));
     console.log(JSON.stringify(result, null, 2));
     return result;
@@ -204,10 +229,40 @@ function sendHealthEmail() {
   CACHE_ = {};
   var S = settings_();
   if (!S.health_email) return;
-  var now = nowIso_(), today = dateOf_(now), tomorrow = addDays_(today, 1);
+  var now = nowIso_(), today = dateOf_(now);
+  var target = nextSendDay_(today, S, false);
   var co = function (id) { var c = byId_('Companies', id); return c ? c.name : 'a company'; };
   var ct = function (id) { var c = byId_('Contacts', id); return c ? c.name : 'someone'; };
   var lines = [];
+
+  lines.push('TOMORROW (' + target + ')');
+  var site = S.site_url;
+  var tBatches = where_('Batches', function (b) { return b.status === 'planned' && dateOf_(b.scheduled_at) === target; });
+  var planned = 0, due = 0;
+  var firstBatches = tBatches.filter(function (b) { return b.type === 'first'; });
+  if (!firstBatches.length) lines.push('  No new companies scheduled.');
+  firstBatches.forEach(function (b) {
+    lines.push('  ' + co(b.company_id) + ' at ' + b.scheduled_at.slice(11, 16) + (site ? '  ' + site + '/companies/' + b.company_id : ''));
+    csv_(b.contact_ids).forEach(function (id) {
+      var c = byId_('Contacts', id);
+      if (!c) return;
+      var copy = byId_('Copies', c.assigned_copy_id);
+      planned++;
+      lines.push('    - ' + c.name + (c.role ? ', ' + c.role : '') + ' <' + c.email + '> (' + (c.email_source || 'manual') + ')  copy: ' + (copy ? copy.name : 'none'));
+    });
+  });
+  tBatches.filter(function (b) { return b.type === 'followup'; }).forEach(function (b) {
+    due += csv_(b.contact_ids).length;
+    lines.push('  Follow-ups: ' + co(b.company_id) + ', ' + csv_(b.contact_ids).length + ' at ' + b.scheduled_at.slice(11, 16));
+  });
+  var shortList = [];
+  try { shortList = JSON.parse(rawSettings_().autopilot_last || '{}').short || []; } catch (e) { /* ignore */ }
+  shortList.forEach(function (x) {
+    var c = byId_('Companies', x.id);
+    if (c && c.send_on === target) lines.push('  NOT SCHEDULED: ' + x.company + ' is planned but has ' + x.have + ' person with a usable email (needs 2)' + (site ? '  ' + site + '/companies/' + x.id : ''));
+  });
+  lines.push('  Change a copy or remove someone in the app before 9:30 to adjust.');
+  lines.push('');
 
   var logToday = where_('SendLog', function (r) { return dateOf_(r.sent_at) === today; });
   var okToday = logToday.filter(function (r) { return r.result === 'ok'; });
@@ -229,17 +284,6 @@ function sendHealthEmail() {
   var bounced = getAll_('Contacts').filter(function (c) { return c.status === 'bounced' && dateOf_(c.last_sent_at) >= recent; });
   lines.push(bounced.length ? 'Recent bounces: ' + bounced.map(function (c) { return c.name + ' <' + c.email + '>'; }).join(', ') : 'Recent bounces: none');
 
-  lines.push('', "TOMORROW'S PLAN (" + tomorrow + ')');
-  var plan = where_('Batches', function (b) { return b.status === 'planned' && dateOf_(b.scheduled_at) === tomorrow; });
-  var planned = 0, due = 0;
-  plan.forEach(function (b) {
-    var n = csv_(b.contact_ids).length;
-    if (b.type === 'followup') due += n; else planned += n;
-    lines.push('  ' + co(b.company_id) + ': ' + n + (b.type === 'followup' ? ' follow-up(s)' : ' first email(s)') + ' at ' + b.scheduled_at.slice(11, 16));
-  });
-  if (!plan.length) lines.push('  nothing planned');
-  lines.push('  ' + planned + ' new people, ' + due + ' follow-ups due');
-
   lines.push('', 'PIPELINE');
   try {
     var names = {}, domains = {};
@@ -255,7 +299,7 @@ function sendHealthEmail() {
     return c.status === 'active' && !allContacts.some(function (x) { return x.company_id === c.id; });
   });
   lines.push('Imported companies with 0 contacts: ' + empty.length + (empty.length ? ' (' + empty.slice(0, 15).map(function (c) { return c.name; }).join(', ') + (empty.length > 15 ? ', ...' : '') + ')' : ''));
-  lines.push('Companies ready for autopilot: ' + autopilotCandidates_().length);
+  lines.push('Companies ready for autopilot: ' + autopilotCandidates_(target).length);
   var last = rawSettings_().autopilot_last;
   if (last) {
     try {

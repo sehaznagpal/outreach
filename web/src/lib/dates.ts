@@ -88,3 +88,13 @@ export const daysInMonth = (ym: string): number => {
 };
 
 export const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** The first send day after `d` (send_days are 'Mon', 'Tue' ...). */
+export const nextSendDayAfter = (d: string, sendDays: string[]): string => {
+  let x = addDays(d, 1);
+  for (let i = 0; i < 14; i++) {
+    if (sendDays.includes(DOW[weekdayIdx(x)])) return x;
+    x = addDays(x, 1);
+  }
+  return x;
+};

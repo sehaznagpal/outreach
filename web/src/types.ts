@@ -25,6 +25,8 @@ export interface Company {
   replied_by: string;
   /** 'scout' when imported from the Scout sheet */
   source: string;
+  /** the day she planned this company to be emailed ('YYYY-MM-DD'), blank when not planned */
+  send_on: string;
 }
 
 export interface Contact {
@@ -140,6 +142,7 @@ export interface Settings {
   import_per_day: number;
   tracking: boolean;
   site_url: string;
+  autopilot_fill: boolean;
 }
 
 export interface ImportLog {
