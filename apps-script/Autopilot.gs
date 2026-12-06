@@ -230,7 +230,7 @@ function sendHealthEmail() {
   var S = settings_();
   if (!S.health_email) return;
   var now = nowIso_(), today = dateOf_(now);
-  var target = nextSendDay_(today, S, false);
+  var target = autopilotDate_(S); // the day autopilot plans: the next send day once today's send time has passed
   var co = function (id) { var c = byId_('Companies', id); return c ? c.name : 'a company'; };
   var ct = function (id) { var c = byId_('Contacts', id); return c ? c.name : 'someone'; };
   var lines = [];
