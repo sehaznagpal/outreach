@@ -186,6 +186,20 @@ function signatureFor_(copy) {
   return where_('Signatures', function (s) { return s.is_default; })[0] || null;
 }
 
+/** The one project link whose topics appear in the company's industry or notes (first match), or null. Never for follow-ups. */
+function psLinkFor_(company, links) {
+  if (!company || !company.id) return null;
+  var hay = (String(company.industry || '') + ' ' + String(company.notes || '')).toLowerCase();
+  var hit = where_('Links', function (l) {
+    if (!l.key || !l.ps_line || !csv_(l.topics).length) return false;
+    if (!(l.scope === 'global' || (l.scope === 'company' && l.company_id === company.id))) return false;
+    return links[l.key] && links[l.key].url;
+  }).filter(function (l) {
+    return csv_(l.topics).some(function (t) { return hay.indexOf(t.toLowerCase()) >= 0; });
+  })[0];
+  return hit || null;
+}
+
 /** Human wording for one entry of `missing`. */
 function problemText_(code, contact) {
   var who = (contact && (contact.first_name || contact.name)) || 'this contact';
@@ -219,7 +233,9 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
   var subjectTpl = normalizeVars_(copy.subject);
   var bodyTpl = normalizeVars_(copy.body_html);
   var sigTpl = sig ? normalizeVars_(sig.html) : '';
-  var all = (opts.noSubject ? '' : subjectTpl) + '\n' + bodyTpl + '\n' + sigTpl;
+  var psLink = opts.noSubject ? null : psLinkFor_(company, links);
+  var psTpl = psLink ? normalizeVars_(psLink.ps_line) : '';
+  var all = (opts.noSubject ? '' : subjectTpl) + '\n' + bodyTpl + '\n' + sigTpl + '\n' + psTpl;
 
   var missing = [];
   var addMissing = function (x) { if (missing.indexOf(x) < 0) missing.push(x); };
@@ -241,6 +257,19 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
   var subject = fill_(subjectTpl, vars, false).replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
   var body = resolveLinkTokens_(fill_(bodyTpl, vars, true, keep), links, used, href);
   var sigBody = sig ? resolveLinkTokens_(fill_(sigTpl, vars, true, keep), links, used, href) : '';
+  var psBody = '';
+  if (psLink) {
+    var psUsed = {};
+    psBody = resolveLinkTokens_(fill_(psTpl, vars, true, keep), links, psUsed, href);
+    if (!psUsed[psLink.key]) {
+      var one = {};
+      var pl = links[psLink.key];
+      one[psLink.key] = { key: pl.key, label: pl.label, url: pl.url, auto_words: pl.auto_words.length ? pl.auto_words : [pl.label], track_clicks: pl.track_clicks, level: pl.level };
+      psBody = autoLink_(psBody, one, psUsed, href);
+    }
+    if (!psUsed[psLink.key]) psBody += ' <a href="' + escHtml_(href(psLink.key, pl)) + '">' + escHtml_(pl.label) + '</a>';
+    Object.keys(psUsed).forEach(function (k) { used[k] = psUsed[k]; });
+  }
 
   // anything still looking like a placeholder in the visible text blocks the send
   var visible = function (h) { return h.replace(/<mark>[\s\S]*?<\/mark>/g, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '); };
@@ -249,7 +278,7 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
   [opts.noSubject ? '' : subjectTpl, visible(bodyTpl), visible(sigTpl)].forEach(function (t) {
     (t.match(wrapped) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
   });
-  [opts.noSubject ? '' : subject, visible(body), visible(sigBody)].forEach(function (t) {
+  [opts.noSubject ? '' : subject, visible(body), visible(sigBody), visible(psBody)].forEach(function (t) {
     (t.match(stray) || []).forEach(function (x) { addMissing('stray:' + x.trim()); });
   });
   if (keep) {
@@ -260,10 +289,12 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
     };
     body = mark(body);
     sigBody = mark(sigBody);
+    psBody = mark(psBody);
     // the subject is shown as plain text, so unresolved variables stay written out
     subject = subjectTpl.replace(/\{\{(\w+)\}\}/g, function (m, v) { return vars[v] || v === 'line' ? (vars[v] || '') : m; })
       .replace(/\{\{link:([\w-]+)\}\}/g, linkLabel);
   }
+  subject = subject.replace(/^\s*subject:\s*/i, '');
   if (copy.auto_link) body = autoLink_(body, links, used, href);
 
   var parts = [body];
@@ -275,6 +306,7 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
     if (sig.image_url) sigInner += '<div style="margin-top:8px"><img src="' + escHtml_(sig.image_url) + '" style="max-width:480px;height:auto;" alt=""></div>';
     parts.push('<div style="margin-top:16px">' + sigInner + '</div>');
   }
+  if (psBody) parts.push('<div style="margin-top:16px">' + psBody + '</div>');
   var inner = parts.join('\n');
   if (opts.banner) inner = '<div style="margin-bottom:16px;padding:8px 12px;border:1px solid #999;font-size:12px">' + escHtml_(opts.banner) + '</div>' + inner;
 
@@ -282,24 +314,33 @@ function renderEmail(contact, company, copyOrBody, S, opts) {
   if (track) html += '<img src="' + S.site_url + '/o/' + opts.sendId + '.gif" width="1" height="1" alt="" style="display:block;border:0">';
   var plain = (opts.banner ? opts.banner + '\n\n' : '') + htmlToPlain_(body);
   if (sigRendered) plain += '\n\n' + htmlToPlain_(sigRendered);
+  if (psBody) plain += '\n\n' + htmlToPlain_(psBody);
   var linksUsed = Object.keys(used).map(function (k) {
     return { key: k, label: used[k].label, url: used[k].url, level: used[k].level };
   });
   return { subject: subject, html: html, plain: plain, missing: missing, links_used: linksUsed };
 }
 
-/** Pick the copy a contact should be rendered with (assigned, override, else the company's first). */
+/** The follow-up copies in order: the company's own list, else every live follow-up copy sorted by name. */
+function followupCopies_(company) {
+  var own = csv_(company.followup_copy_ids).map(function (id) { return byId_('Copies', id); }).filter(Boolean);
+  if (own.length) return own;
+  return where_('Copies', function (c) { return c.kind === 'followup' && !c.archived; })
+    .sort(function (a, b) { return String(a.name).toLowerCase() < String(b.name).toLowerCase() ? -1 : 1; });
+}
+
+/** Pick the copy a contact should be rendered with. The nth follow-up uses the nth follow-up copy (the last one is reused). */
 function copyFor_(contact, company, kind) {
   var id = kind === 'followup' ? contact.followup_override_id : (contact.assigned_copy_id || contact.copy_override_id);
   if (id) { var c = byId_('Copies', id); if (c) return c; }
-  var ids = csv_(kind === 'followup' ? company.followup_copy_ids : company.copy_ids);
+  if (kind === 'followup') {
+    var list = followupCopies_(company);
+    return list.length ? list[Math.min(contact.followups_sent || 0, list.length - 1)] : null;
+  }
+  var ids = csv_(company.copy_ids);
   if (ids.length) {
     var pick = byId_('Copies', ids[Math.floor(Math.random() * ids.length)]);
     if (pick) return pick;
-  }
-  if (kind === 'followup') {
-    var all = where_('Copies', function (c) { return c.kind === 'followup' && !c.archived; });
-    return all.length ? all[0] : null;
   }
   return null;
 }

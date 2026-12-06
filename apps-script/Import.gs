@@ -9,6 +9,10 @@ function scoutSheetId_() {
   if (!id) throw new Error('SCOUT_SHEET_ID is not set in Script Properties');
   return id;
 }
+/** Company name reduced for comparison: lower case, no Pvt/Ltd/Inc style endings, letters and digits only. */
+function normName_(n) {
+  return String(n || '').toLowerCase().replace(/\b(pvt|private|ltd|limited|inc|llp|llc|corp)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, '');
+}
 var IMPORT_MAX_MS = 270000; // stay clear of the 6-minute limit
 
 function runDailyImport() {
@@ -138,7 +142,8 @@ function readScout_() {
 /** Creates the company page and its starter lines. Returns the number of lines, or -1 if the domain already exists. */
 function saveImported_(row, description) {
   return withScriptLock_(function () {
-    var dup = getAll_('Companies').some(function (c) { return cleanDomain_(c.domain) === row._domain || cleanDomain_(c.website) === row._domain; });
+    var nn = normName_(row.company);
+    var dup = getAll_('Companies').some(function (c) { return cleanDomain_(c.domain) === row._domain || cleanDomain_(c.website) === row._domain || (nn && normName_(c.name) === nn); });
     if (dup) return -1;
     var name = String(row.company).trim();
     var notes = [];
@@ -150,7 +155,9 @@ function saveImported_(row, description) {
       name: name, industry: String(row.sector || ''), domain: row._domain, website: String(row.website || ''),
       opening_title: '', opening_url: '', pitch_page_url: '', email_pattern: '',
       notes: notes.join('\n'), copy_ids: '', followup_copy_ids: '', batch_size: 4, followup_after_days: null, max_followups: null,
-      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: '', source: 'scout'
+      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: '', source: 'scout',
+      tier: ['startup', 'well_known', 'agency'].indexOf(String(row.tier || '').trim()) >= 0 ? String(row.tier).trim() : '',
+      city: String(row.city || '').trim(), employee_count: String(row.size || '').trim()
     });
     var lines = buildLines_(name, row.sector, description);
     lines.forEach(function (t) { insert_('Lines', { company_id: company.id, text: t }); });
@@ -168,9 +175,10 @@ function runImport_(trigger) {
   try {
     CACHE_ = {};
     var S = settings_();
-    var existing = {};
+    var existing = {}, existingNames = {};
     getAll_('Companies').forEach(function (c) {
       var a = cleanDomain_(c.domain), b = cleanDomain_(c.website);
+      if (normName_(c.name)) existingNames[normName_(c.name)] = true;
       if (a) existing[a] = true;
       if (b) existing[b] = true;
     });
@@ -182,9 +190,10 @@ function runImport_(trigger) {
       if (/applied/i.test(String(r.history || ''))) { skip['applied']++; return; }
       var domain = cleanDomain_(r.website);
       if (!String(r.company || '').trim() || !domain) { skip['no website']++; return; }
-      if (existing[domain]) { skip['already in Companies']++; return; }
+      if (existing[domain] || existingNames[normName_(r.company)]) { skip['already in Companies']++; return; }
       if (seen[domain]) { skip['duplicate in Scout']++; return; }
       seen[domain] = true;
+      existingNames[normName_(r.company)] = true;
       r._domain = domain;
       r._t = toTime_(r.added_on);
       eligible.push(r);

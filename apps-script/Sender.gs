@@ -38,16 +38,6 @@ function alreadyTested_(batchId, contactId) {
   return getAll_('SendLog').some(function (r) { return r.batch_id === batchId && r.contact_id === contactId && r.result === 'test'; });
 }
 
-function findThreadId_(to, subject) {
-  var q = 'to:' + to + ' subject:"' + subject.replace(/"/g, '') + '" newer_than:1d';
-  for (var i = 0; i < 2; i++) {
-    var found = GmailApp.search(q, 0, 1);
-    if (found.length) return found[0].getId();
-    Utilities.sleep(2000);
-  }
-  return '';
-}
-
 function myEmail_() {
   var e = '';
   try { e = Session.getEffectiveUser().getEmail(); } catch (x) { /* ignore */ }
@@ -82,25 +72,29 @@ function buildMime_(from, name, to, subject, plain, html, messageId) {
 
 /**
  * The one place every email leaves from. o: { to, subject, plain, html, followup, threadId }.
- * Follow-ups go through the Gmail API with an explicit To, never GmailThread.reply().
- * Returns the subject actually used.
+ * Everything goes through the Gmail API with an explicit To, never GmailThread.reply().
+ * First emails return the thread id Gmail gives back. Returns { subject, threadId }.
  */
 function deliver_(S, o) {
   var to = String(o.to || '').trim();
   if (!to) throw new Error('No recipient address');
   if (!S.test_mode && to.toLowerCase() === myEmail_()) throw new Error('Blocked: recipient is your own address (' + to + ')');
-  if (!o.followup || S.test_mode) {
+  if (S.test_mode) {
     GmailApp.sendEmail(to, o.subject, o.plain, { htmlBody: o.html, name: S.sender_name });
-    return o.subject;
+    return { subject: o.subject, threadId: '' };
   }
-  var thread = GmailApp.getThreadById(o.threadId);
-  if (!thread) throw new Error('Thread not found');
-  var first = thread.getMessages()[0];
-  var subject = thread.getFirstMessageSubject();
-  if (!/^\s*re:/i.test(subject)) subject = 'Re: ' + subject;
-  var raw = Utilities.base64EncodeWebSafe(buildMime_(myEmail_(), S.sender_name, to, subject, o.plain, o.html, first.getHeader('Message-ID')), Utilities.Charset.UTF_8);
-  Gmail.Users.Messages.send({ raw: raw, threadId: o.threadId }, 'me');
-  return subject;
+  var subject = o.subject, messageId = '', body = {};
+  if (o.followup) {
+    var thread = GmailApp.getThreadById(o.threadId);
+    if (!thread) throw new Error('Thread not found');
+    messageId = thread.getMessages()[0].getHeader('Message-ID');
+    subject = thread.getFirstMessageSubject();
+    if (!/^\s*re:/i.test(subject)) subject = 'Re: ' + subject;
+    body.threadId = o.threadId;
+  }
+  body.raw = Utilities.base64EncodeWebSafe(buildMime_(myEmail_(), S.sender_name, to, subject, o.plain, o.html, messageId), Utilities.Charset.UTF_8);
+  var sent = Gmail.Users.Messages.send(body, 'me');
+  return { subject: subject, threadId: (sent && sent.threadId) || o.threadId || '' };
 }
 
 /** Sends one email. Returns true on success (or a test send), false on error (already logged). */
@@ -125,8 +119,9 @@ function sendOne_(batch, c, company, S) {
     }
 
     var threadId = c.thread_id;
-    var subject = deliver_(S, { to: to, subject: r.subject, plain: r.plain, html: r.html, followup: isFollowup, threadId: c.thread_id });
-    if (!isFollowup) threadId = findThreadId_(c.email, r.subject);
+    var out = deliver_(S, { to: to, subject: r.subject, plain: r.plain, html: r.html, followup: isFollowup, threadId: c.thread_id });
+    var subject = out.subject;
+    if (!isFollowup) threadId = out.threadId;
     var now = nowIso_();
     if (isFollowup) {
       c = update_('Contacts', c.id, { status: 'followed_up', followups_sent: (c.followups_sent || 0) + 1, last_sent_at: now });

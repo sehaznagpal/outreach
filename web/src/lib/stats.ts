@@ -105,6 +105,13 @@ export function computeStats(d: Data, problems: Problem[] = []) {
     });
   if (d.meta.cap_hit_date === today)
     attention.push({ id: 'cap', text: 'Daily cap reached today. Remaining batches wait for tomorrow.', to: '/logs' });
+  const lastImport = [...(d.importlog || [])].sort((a, b) => (a.run_at < b.run_at ? 1 : -1))[0];
+  if (lastImport && lastImport.errors)
+    attention.push({
+      id: 'import',
+      text: `The last import (${fmtDay(dateOf(lastImport.run_at))}) failed: ${lastImport.errors}`,
+      to: '/settings',
+    });
   d.sendlog
     .filter(
       (r) =>

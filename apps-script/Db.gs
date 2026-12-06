@@ -7,12 +7,12 @@
 var TZ = 'Asia/Kolkata';
 
 var SCHEMA = {
-  Companies: ['id', 'name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'created_at', 'replied_at', 'replied_by', 'source'],
-  Contacts: ['id', 'company_id', 'name', 'first_name', 'role', 'email', 'linkedin_url', 'line_override', 'copy_override_id', 'status', 'assigned_line', 'assigned_copy_id', 'batch_id', 'thread_id', 'first_sent_at', 'last_sent_at', 'followups_sent', 'replied_at', 'created_at', 'type', 'followup_override_id'],
+  Companies: ['id', 'name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'created_at', 'replied_at', 'replied_by', 'source', 'tier', 'city', 'employee_count'],
+  Contacts: ['id', 'company_id', 'name', 'first_name', 'role', 'email', 'linkedin_url', 'line_override', 'copy_override_id', 'status', 'assigned_line', 'assigned_copy_id', 'batch_id', 'thread_id', 'first_sent_at', 'last_sent_at', 'followups_sent', 'replied_at', 'created_at', 'type', 'followup_override_id', 'email_source'],
   Lines: ['id', 'company_id', 'text'],
   Copies: ['id', 'name', 'kind', 'tags', 'subject', 'body_html', 'uses_vars', 'image_url', 'signature_id', 'auto_link', 'archived', 'updated_at', 'company_id'],
   Batches: ['id', 'company_id', 'type', 'scheduled_at', 'status', 'contact_ids', 'sent_at', 'created_at', 'reason'],
-  Links: ['id', 'label', 'url', 'key', 'auto_words', 'is_primary', 'scope', 'company_id', 'contact_id', 'created_at', 'track_clicks'],
+  Links: ['id', 'label', 'url', 'key', 'auto_words', 'is_primary', 'scope', 'company_id', 'contact_id', 'created_at', 'track_clicks', 'topics', 'ps_line'],
   Signatures: ['id', 'name', 'html', 'image_url', 'is_default', 'updated_at'],
   ImportLog: ['id', 'run_at', 'trigger', 'imported', 'imported_names', 'skipped', 'lines_added', 'errors'],
   SendLog: ['id', 'contact_id', 'company_id', 'batch_id', 'type', 'copy_id', 'line_used', 'subject', 'sent_at', 'thread_id', 'result', 'error', 'to'],
@@ -39,7 +39,12 @@ var DEFAULT_SETTINGS = {
   weekly_goal_companies: '5',
   import_per_day: '4',
   tracking: 'true',
-  site_url: ''
+  site_url: '',
+  autopilot: 'false',
+  autopilot_companies_per_day: '2',
+  autopilot_max_new_per_day: '8',
+  contacts_per_company: '4',
+  health_email: 'true'
 };
 
 var CACHE_ = {};
@@ -205,7 +210,12 @@ function settings_() {
     weekly_goal_companies: Number(r.weekly_goal_companies) || 5,
     import_per_day: r.import_per_day === '' ? 4 : Math.max(0, Math.min(50, Number(r.import_per_day))),
     tracking: String(r.tracking) !== 'false',
-    site_url: String(r.site_url || '').replace(/\/+$/, '')
+    site_url: String(r.site_url || '').replace(/\/+$/, ''),
+    autopilot: bool_(r.autopilot),
+    autopilot_companies_per_day: r.autopilot_companies_per_day === '' ? 2 : Math.max(0, Number(r.autopilot_companies_per_day) || 0),
+    autopilot_max_new_per_day: r.autopilot_max_new_per_day === '' ? 8 : Math.max(0, Number(r.autopilot_max_new_per_day) || 0),
+    contacts_per_company: Math.max(1, Number(r.contacts_per_company) || 4),
+    health_email: String(r.health_email) !== 'false'
   };
 }
 
@@ -254,13 +264,20 @@ function fresh_(name, id) {
 
 // ---------- schema + content migration ----------
 
-var SCHEMA_VERSION = '11';
+var SCHEMA_VERSION = '12';
 
 function transformCopy_(o) {
   if (o.include_signature !== undefined) {
     o.signature_id = String(o.include_signature).toLowerCase() === 'false' ? 'none' : '';
   }
   if (o.auto_link === undefined || o.auto_link === '') o.auto_link = 'true';
+}
+
+/** Adds any missing setting with its default value. */
+function seedSettings_() {
+  var have = {};
+  getAll_('Settings').forEach(function (r) { have[r.key] = true; });
+  Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (!have[k]) saveSetting_(k, DEFAULT_SETTINGS[k]); });
 }
 
 /** Creates missing tabs and rewrites any tab whose header differs from SCHEMA, keeping data. */
@@ -282,6 +299,7 @@ function migrateSchema_() {
         if (!any) return;
         if (name === 'Copies') transformCopy_(o);
         if (name === 'Links' && (o.track_clicks === undefined || o.track_clicks === '')) o.track_clicks = 'true';
+        if (name === 'Contacts' && (o.email_source === undefined || o.email_source === '')) o.email_source = 'manual';
         out.push(cols.map(function (c) { return toStr_(o[c]); }));
       });
       sh.clearContents();
@@ -342,6 +360,7 @@ function ensureMigrated_() {
     CACHE_ = {};
     if (props.getProperty('SCHEMA_VERSION') !== SCHEMA_VERSION) {
       migrateSchema_();
+      seedSettings_();
       props.setProperty('SCHEMA_VERSION', SCHEMA_VERSION);
     }
     migrateContent_();

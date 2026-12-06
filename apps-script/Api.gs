@@ -161,7 +161,7 @@ function renderPreview_(p) {
 function contactProblems_(c, company, S) {
   var followup = c.status === 'sent' || c.status === 'followed_up';
   var ids;
-  if (followup) ids = c.followup_override_id ? [c.followup_override_id] : csv_(company.followup_copy_ids);
+  if (followup) { var fc = copyFor_(c, company, 'followup'); ids = fc ? [fc.id] : []; }
   else if (c.assigned_copy_id || c.copy_override_id) ids = [c.assigned_copy_id || c.copy_override_id];
   else ids = csv_(company.copy_ids);
   var line = c.assigned_line || c.line_override || companyLines_(company.id)[0] || '';
@@ -194,7 +194,7 @@ function checkEmails_() {
 
 // ---------- write actions ----------
 
-var COMPANY_FIELDS = ['name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status'];
+var COMPANY_FIELDS = ['name', 'industry', 'domain', 'website', 'opening_title', 'opening_url', 'pitch_page_url', 'email_pattern', 'notes', 'copy_ids', 'followup_copy_ids', 'batch_size', 'followup_after_days', 'max_followups', 'status', 'tier', 'city', 'employee_count'];
 
 function saveCompany_(p) {
   var c = p.company || {};
@@ -214,7 +214,7 @@ function saveCompany_(p) {
       name: patch.name, industry: patch.industry || '', domain: patch.domain || '', website: patch.website || '',
       opening_title: '', opening_url: '', pitch_page_url: '', email_pattern: '', notes: '',
       copy_ids: '', followup_copy_ids: '', batch_size: 4, followup_after_days: null, max_followups: null,
-      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: ''
+      status: 'active', created_at: nowIso_(), replied_at: '', replied_by: '', tier: '', city: '', employee_count: ''
     });
     row = update_('Companies', row.id, patch);
   }
@@ -279,7 +279,7 @@ function saveContacts_(p) {
         email: patch.email || '', linkedin_url: patch.linkedin_url || '', line_override: patch.line_override || '',
         copy_override_id: patch.copy_override_id || '', followup_override_id: patch.followup_override_id || '', status: 'draft', assigned_line: '', assigned_copy_id: '',
         batch_id: '', thread_id: '', first_sent_at: '', last_sent_at: '', followups_sent: 0, replied_at: '', created_at: nowIso_(),
-        type: patch.type === 'company' ? 'company' : 'person'
+        type: patch.type === 'company' ? 'company' : 'person', email_source: 'manual'
       });
     }
     dUp_(delta, 'Contacts', row);
@@ -488,9 +488,7 @@ function setup() {
 
   CACHE_ = {};
   if (!getAll_('Roles').length) SEED_ROLES.forEach(function (r) { insert_('Roles', { role: r }); });
-  var have = {};
-  getAll_('Settings').forEach(function (r) { have[r.key] = true; });
-  Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (!have[k]) saveSetting_(k, DEFAULT_SETTINGS[k]); });
+  seedSettings_();
   migrateContent_();
   PropertiesService.getScriptProperties().setProperty('SCHEMA_VERSION', SCHEMA_VERSION);
 
@@ -502,5 +500,10 @@ function setup() {
     if (t.getHandlerFunction() === 'runDailyImport') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('runDailyImport').timeBased().atHour(8).everyDays(1).create();
-  console.log('Setup complete. Trigger installed (every 10 minutes). Existing data was kept.');
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'runAutopilot' || t.getHandlerFunction() === 'sendHealthEmail') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('runAutopilot').timeBased().atHour(8).nearMinute(40).everyDays(1).create();
+  ScriptApp.newTrigger('sendHealthEmail').timeBased().atHour(19).everyDays(1).create();
+  console.log('Setup complete. Triggers installed (send every 10 minutes, import 08:00, autopilot ~08:40, health email ~19:00). Existing data was kept.');
 }
